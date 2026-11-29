@@ -3107,3 +3107,28 @@ tasks:
     status.'
   status: pending
   created_at: '2026-11-28T11:41:31.112590+00:00'
+- id: PERF-006
+  title: Implement parser fast path and regression coverage
+  criteria:
+  - 'PROOF: plugin/terminal_jail/interruptor/parser.py contains the guarded fast path
+    and plugin/test_perf006_parser_fast_path.py::TestFastPathEligibility proves operators,
+    quotes, CR, and LF stay on the shipped path. FAILIF: an excluded input reaches
+    the fast path or parser output differs from the shipped chain.'
+  - 'PROOF: plugin/terminal_jail/interruptor/parser.py is graded with the exact 20,480-byte
+    hyperfine command using --runs 10 --export-json on control and patched arms; both
+    JSON artifacts are read and their means/p50s reported. FAILIF: either artifact
+    is absent, has fewer than 10 runs, or only console prose is reported.'
+  - 'PROOF: plugin/test_perf006_parser_fast_path.py, plugin/test_interruptor.py, and
+    plugin/test_interruptor_integration.py pass, and the 13-case control-vs-patched
+    parser corpus has cmp exit 0. FAILIF: a parser/security regression or equivalence
+    mismatch occurs.'
+  - 'PROOF: scripts/bench_bridge.py or scripts/arg_size_benchmark.py is run through
+    the production interruptor entrypoint and its exit code plus honest user-visible
+    latency conclusion are reported. FAILIF: no product-level measurement is run.'
+  - 'PROOF: the product diff names only plugin/terminal_jail/interruptor/parser.py
+    and plugin/test_perf006_parser_fast_path.py; no blocklist, allowlist, matcher,
+    decider, or rules file is weakened. FAILIF: unrelated product files change or
+    security matching is weakened.'
+  status: complete
+  created_at: '2026-11-29T15:17:03.011776+00:00'
+  completed_at: '2026-11-29T15:31:58.608851+00:00'
