@@ -1,0 +1,578 @@
+{
+  "task_id": "PERF-007",
+  "task_title": "Decider provenance rule-file re-parse cache",
+  "task_criteria": [
+    "In plugin/terminal_jail/interruptor/decider.py steady-state provenance rule-id reads are served from a stat-identity-keyed cache so a second Decider build with unchanged rule files performs no fresh YAML parse for provenance, and editing a rule file invalidates it. PROOF: new regression tests in plugin/test_interruptor_provenance_cache.py or plugin/test_interruptor.py demonstrate zero re-parse on second build and live invalidation after rule-file mutation, and the worktree venv pytest passes. FAILIF: a second identical Decider build still re-reads rule YAML solely for provenance, stale rule ids survive a rule-file edit, or verdict outputs change for the five baseline allow commands.",
+    "Full suite and lint green in the implementation tree. PROOF: .venv/bin/pytest -q passes with a clean TERMINAL_JAIL_* environment and .venv/bin/ruff check . plus .venv/bin/ruff format --check . exit 0 on the merged tree. FAILIF: any test failure/error, ruff violation, or formatting drift.",
+    "Verdict equivalence and end-to-end measurement are recorded. PROOF: the paired harness reports output_mismatches 0 over 1000 pairs between stock base tree and fixed tree, and scripts/bench_bridge.py --n 30 --json output is recorded for the fixed tree with 20 KB one-shot and resident p50 stated. FAILIF: any paired verdict output differs, or no bench_bridge numbers exist for the fixed tree."
+  ],
+  "passed": true,
+  "worktree": "/home/kara/terminal-jail",
+  "branch": "main",
+  "commit": "76010989e2a0084314de4aa87666d45fb060ca89",
+  "pass_class": "judged",
+  "tier2_skipped": false,
+  "working_tree_content_fingerprint": "bef635db5bf19eb52b7e6aeaacfb109028483e5cce25c78d4a88c2f006e08ac1",
+  "working_tree_dirty_path_count": 3,
+  "items": [
+    {
+      "criterion": "In plugin/terminal_jail/interruptor/decider.py steady-state provenance rule-id reads are served from a stat-identity-keyed cache so a second Decider build with unchanged rule files performs no fresh YAML parse for provenance, and editing a rule file invalidates it. PROOF: new regression tests in plugin/test_interruptor_provenance_cache.py or plugin/test_interruptor.py demonstrate zero re-parse on second build and live invalidation after rule-file mutation, and the worktree venv pytest passes. FAILIF: a second identical Decider build still re-reads rule YAML solely for provenance, stale rule ids survive a rule-file edit, or verdict outputs change for the five baseline allow commands.",
+      "status": "PASS",
+      "detail": "Cache is _RULE_IDS_CACHE (decider.py:607-663) keyed (str(path), st_dev, st_ino, st_mtime_ns, st_size), hits return list(cached) with no parse; called per file from _build_rule_layers (decider.py:228) which runs on every Decider build. Red-check I ran myself, one process per tree counting yaml.load/safe_load: stock base-tree (verified identical to git 5fbfaf65 decider.py via diff -q) construction2=2 yaml parses; merged tree construction2=1 (loader only, zero provenance parse). New regression tests exist in plugin/test_interruptor_provenance_cache.py: test_second_construction_skips_provenance_parse (parse seam counter==0), test_second_construction_adds_no_yaml_parses_beyond_loader (second_cost==after_first-1), test_modified_rule_file_invalidates_cache, test_added_rule_file_is_seen_by_new_decider, test_inode_replacement_with_preserved_mtime_invalidates. Ran .venv/bin/python -m pytest plugin/test_interruptor_provenance_cache.py plugin/test_interruptor.py -q => exit 0, '541 passed in 1.82s'. Live invalidation probe I ran on the merged tree: verdict v1 block evict-v1, in-place edit (same byte length, mtime_ns+1), verdict v2 block evict-v2 layer user \u2014 no stale ids. Five baseline allow commands ('echo hello','printf x','ls -la','cat /dev/null','echo $HOME') produced verdict_mismatches 0 over 1000 cross-tree pairs (see criterion 3)."
+    },
+    {
+      "criterion": "Full suite and lint green in the implementation tree. PROOF: .venv/bin/pytest -q passes with a clean TERMINAL_JAIL_* environment and .venv/bin/ruff check . plus .venv/bin/ruff format --check . exit 0 on the merged tree. FAILIF: any test failure/error, ruff violation, or formatting drift.",
+      "status": "PASS",
+      "detail": ".venv/bin/ruff check . => exit 0 'All checks passed!'; .venv/bin/ruff format --check . => exit 0 '213 files already formatted'. Env scan `env | grep -i TERMINAL_JAIL` returned nothing (clean TERMINAL_JAIL_* env). Full suite: tier1 run on this tree exited 0 with '2343 passed, 15 skipped in 254.54s'; my own fresh detached rerun with TERMINAL_JAIL_ALLOW_COMMANDS/RULES/MODE unset finished with '2343 passed, 15 skipped in 418.29s (0:06:58)' (/tmp/eval-suite.log; the earlier foreground attempts only hit the 280s per-command bound under fleet loadavg ~20, they were never failures)."
+    },
+    {
+      "criterion": "Verdict equivalence and end-to-end measurement are recorded. PROOF: the paired harness reports output_mismatches 0 over 1000 pairs between stock base tree and fixed tree, and scripts/bench_bridge.py --n 30 --json output is recorded for the fixed tree with 20 KB one-shot and resident p50 stated. FAILIF: any paired verdict output differs, or no bench_bridge numbers exist for the fixed tree.",
+      "status": "PASS",
+      "detail": "Paired harness artifacts exist in /home/kara/.hermes/cache/scratch/tj-fm-20261129-1605/ (perf007-base-r1/r2.json n=1000 from a base-tree whose decider.py is byte-identical to stock 5fbfaf65, perf007-fixed-r1/r2.json from the fixed worktree, perf007_compare.py index-by-index comparator); stored rounds both compare verdicts-equal True. I re-ran the harness fresh, merged tree vs stock base-tree: {\"verdict_mismatches\": 0, \"verdicts_compared\": 1000, base p50 4.262ms, fixed p50 2.252ms}. bench_bridge numbers recorded: bench-after.json artifact (20KB resident p50 6.14ms, one-shot 77.36ms) plus commit 76010989 message (20KB resident p50 7.59 -> 5.23ms, one-shot 67.25 -> 65.79ms); I ran scripts/bench_bridge.py --n 30 --json fresh on the merged tree: 20KB one-shot p50 65.54ms / resident p50 5.44ms, 'Cost guard OK: worst one-shot p50 66.3ms < 200ms ceiling', exit 0."
+    },
+    {
+      "criterion": "Provenance id extraction matches what RuleLoader actually loads (leniency parity), so the provenance map never names a rule the loader does not hold",
+      "status": "PASS",
+      "detail": "_parse_rule_ids_uncached (decider.py:668-702) mirrors rules.py _parse_file (rules.py:487-591): PyYAML with JSON fallback on parse failure, non-mapping -> [], non-list rules -> [], dict entries only. test_cache_preserves_loader_leniency pins missing/garbage/scalar/rules-not-a-list -> [] through the cache, hit and miss. PASS.",
+      "derived": true
+    },
+    {
+      "criterion": "The cached provenance seam is reachable from production entrypoints (bridge one-shot and resident), with no API change",
+      "status": "PASS",
+      "detail": "intercept() constructs Decider per call (plugin/terminal_jail/interruptor/__init__.py:107); interruptor_bridge.py:214 calls intercept and interruptor_resident.py drives the same engine \u2014 my bench_bridge run exercised exactly this path end-to-end (exit 0, resident p50 5.44ms, cost guard OK). PASS.",
+      "derived": true
+    },
+    {
+      "criterion": "Cache is safe under mutation and the 1024-entry cap: hits hand out fresh copies, cap clear can only cause re-parses never staleness, missing files contribute [] like the uncached path",
+      "status": "PASS",
+      "detail": "decider.py:647-654: OSError on stat -> [] (matches uncached open failure); hits return list(cached) (decider.py:648-649); cap clears wholesale (decider.py:662-663). test_cache_hit_returns_fresh_list_per_call asserts first is not second. PASS.",
+      "derived": true
+    },
+    {
+      "criterion": "Merged-tree full pytest run green outside the tier1 lane (independent confirmation)",
+      "status": "PASS",
+      "detail": "Detached rerun `env -u TERMINAL_JAIL_ALLOW_COMMANDS -u TERMINAL_JAIL_RULES_DIR -u TERMINAL_JAIL_MODE .venv/bin/python -m pytest -q` completed: '2343 passed, 15 skipped in 418.29s (0:06:58)', matching the tier1 lane (2343 passed, 15 skipped, exit_code 0). PASS.",
+      "derived": true
+    }
+  ],
+  "merge_recommendation": "no_concerns_found",
+  "stages": {
+    "tier1": {
+      "id": "tier1",
+      "passed": true,
+      "any_failed": false,
+      "summary": "  \u2713 lint: scanners: nice=nice -n 10\n  \u2713 secrets: secrets: scanners=gitleaks+builtin cross-check\n  \u2713 tests: scanners: nice=nice -n 10",
+      "steps": [
+        {
+          "id": "lint",
+          "type": "script",
+          "passed": true,
+          "output": "scanners: nice=nice -n 10\n",
+          "error": "",
+          "data": {
+            "exit_code": 0
+          }
+        },
+        {
+          "id": "secrets",
+          "type": "script",
+          "passed": true,
+          "output": "secrets: scanners=gitleaks+builtin cross-check\nsecrets: gitleaks bound=timeout 600s (0=off)\nscanners: nice=nice -n 10\nsecrets: gitleaks scope=repo-root /home/kara/terminal-jail\nsecrets: gitleaks parallelism=GOMAXPROCS=4\n11:49AM INF scanned ~3402345 bytes (3.40 MB) in 214ms\n11:49AM INF no leaks found\nsecrets: gitleaks: clean\nsecrets: builtin cross-check: Scanned 622 files \u2014 clean (excluded harness state: .gitreins/**)\nsecrets: builtin cross-check status: clean\n",
+          "error": "",
+          "data": {
+            "exit_code": 0,
+            "secrets_scanners": [
+              "gitleaks",
+              "builtin"
+            ]
+          }
+        },
+        {
+          "id": "tests",
+          "type": "script",
+          "passed": true,
+          "output": "scanners: nice=nice -n 10\n============================= test session starts ==============================\nplatform linux -- Python 3.13.13, pytest-9.1.1, pluggy-1.6.0\nrootdir: /home/kara/terminal-jail\nconfigfile: pyproject.toml\ntestpaths: plugin, tests\nplugins: cov-7.1.0\ncollected 2358 items\n\nplugin/test_arg_size_policy.py .........................                 [  1%]\nplugin/test_backend_parity.py .........                                  [  1%]\nplugin/test_backend_selection.py ................                        [  2%]\nplugin/test_board_id_guard.py ........................                   [  3%]\nplugin/test_bridge_fail_closed.py ...................................... [  4%]\n........................                                                 [  5%]\nplugin/test_egress_no_delivery.py ............................           [  6%]\nplugin/test_env_scrub.py ............................................... [  8%]\ns..s..                                                                   [  9%]\nplugin/test_escape_waves.py ............................................ [ 11%]\n........................................................................ [ 14%]\n........................................................................ [ 17%]\n.................................                                        [ 18%]\nplugin/test_gtfobins_sweep.py .......................................... [ 20%]\n.....................                                                    [ 21%]\nplugin/test_host_probes.py .......................                       [ 22%]\nplugin/test_install.py ...................................s............. [ 24%]\n.............................................................            [ 26%]\nplugin/test_interruptor.py ............................................. [ 28%]\n........................................................................ [ 31%]\n........................................................................ [ 34%]\n........................................................................ [ 37%]\n........................................................................ [ 41%]\n........................................................................ [ 44%]\n........................................................................ [ 47%]\n\n\u2026 [3520 chars omitted \u2014 44 line(s)] \u2026\nplugin/test_version_parity.py ...                                        [ 90%]\nplugin/test_wrapper_landlock_interpreter.py ............................ [ 91%]\n                                                                         [ 91%]\ntests/test_arg_size_ceiling.py ....                                      [ 91%]\ntests/test_board_schema_guard.py ........................                [ 92%]\ntests/test_board_status_guard.py ............                            [ 93%]\ntests/test_capability_matrix_doc.py ............                         [ 93%]\ntests/test_composed_doc.py .......                                       [ 93%]\ntests/test_composed_mode.py .........sss................                 [ 95%]\ntests/test_docs_tag_pins.py ....                                         [ 95%]\ntests/test_kernel_matrix_teardown.py ................................... [ 96%]\n.......................                                                  [ 97%]\ntests/test_pentest_plan_doc.py ......                                    [ 98%]\ntests/test_quickstart_doc.py ........                                    [ 98%]\ntests/test_release_workflow.py ........................                  [ 99%]\ntests/test_scratch_home_hygiene.py .......                               [ 99%]\ntests/test_signal_reach_doc.py .....                                     [ 99%]\ntests/test_version.py ...                                                [100%]\n\n================= 2343 passed, 15 skipped in 254.54s (0:04:14) =================\n",
+          "error": "",
+          "data": {
+            "exit_code": 0,
+            "pytest_outcome": {
+              "kind": "passed",
+              "detail": "pytest passed",
+              "first_failing_test": null,
+              "failures": 0,
+              "interrupted": false
+            }
+          }
+        }
+      ],
+      "coverage": "secrets+lint+tests"
+    },
+    "tier2": {
+      "id": "tier2",
+      "passed": true,
+      "any_failed": false,
+      "summary": "COMPLETE\n  \u2713 In plugin/terminal_jail/interruptor/decider.py steady-state provenance rule-id reads are served from a stat-identity-keyed cache so a second Decider build with unchanged rule files performs no fresh YAML parse for provenance, and editing a rule file invalidates it. PROOF: new regression tests in plugin/test_interruptor_provenance_cache.py or plugin/test_interruptor.py demonstrate zero re-parse on second build and live invalidation after rule-file mutation, and the worktree venv pytest passes. FAILIF: a second identical Decider build still re-reads rule YAML solely for provenance, stale rule ids survive a rule-file edit, or verdict outputs change for the five baseline allow commands.: Cache is _RULE_IDS_CACHE (decider.py:607-663) keyed (str(path), st_dev, st_ino, st_mtime_ns, st_size), hits return list(cached) with no parse; called per file from _build_rule_layers (decider.py:228) which runs on every Decider build. Red-check I ran myself, one process per tree counting yaml.load/safe_load: stock base-tree (verified identical to git 5fbfaf65 decider.py via diff -q) construction2=2 yaml parses; merged tree construction2=1 (loader only, zero provenance parse). New regression tests exist in plugin/test_interruptor_provenance_cache.py: test_second_construction_skips_provenance_parse (parse seam counter==0), test_second_construction_adds_no_yaml_parses_beyond_loader (second_cost==after_first-1), test_modified_rule_file_invalidates_cache, test_added_rule_file_is_seen_by_new_decider, test_inode_replacement_with_preserved_mtime_invalidates. Ran .venv/bin/python -m pytest plugin/test_interruptor_provenance_cache.py plugin/test_interruptor.py -q => exit 0, '541 passed in 1.82s'. Live invalidation probe I ran on the merged tree: verdict v1 block evict-v1, in-place edit (same byte length, mtime_ns+1), verdict v2 block evict-v2 layer user \u2014 no stale ids. Five baseline allow commands ('echo hello','printf x','ls -la','cat /dev/null','echo $HOME') produced verdict_mismatches 0 over 1000 cross-tree pairs (see criterion 3).\n  \u2713 Full suite and lint green in the implementation tree. PROOF: .venv/bin/pytest -q passes with a clean TERMINAL_JAIL_* environment and .venv/bin/ruff check . plus .venv/bin/ruff format --check . exit 0 on the merged tree. FAILIF: any test failure/error, ruff violation, or formatting drift.: .venv/bin/ruff check . => exit 0 'All checks passed!'; .venv/bin/ruff format --check . => exit 0 '213 files already formatted'. Env scan `env | grep -i TERMINAL_JAIL` returned nothing (clean TERMINAL_JAIL_* env). Full suite: tier1 run on this tree exited 0 with '2343 passed, 15 skipped in 254.54s'; my own fresh detached rerun with TERMINAL_JAIL_ALLOW_COMMANDS/RULES/MODE unset finished with '2343 passed, 15 skipped in 418.29s (0:06:58)' (/tmp/eval-suite.log; the earlier foreground attempts only hit the 280s per-command bound under fleet loadavg ~20, they were never failures).\n  \u2713 Verdict equivalence and end-to-end measurement are recorded. PROOF: the paired harness reports output_mismatches 0 over 1000 pairs between stock base tree and fixed tree, and scripts/bench_bridge.py --n 30 --json output is recorded for the fixed tree with 20 KB one-shot and resident p50 stated. FAILIF: any paired verdict output differs, or no bench_bridge numbers exist for the fixed tree.: Paired harness artifacts exist in /home/kara/.hermes/cache/scratch/tj-fm-20261129-1605/ (perf007-base-r1/r2.json n=1000 from a base-tree whose decider.py is byte-identical to stock 5fbfaf65, perf007-fixed-r1/r2.json from the fixed worktree, perf007_compare.py index-by-index comparator); stored rounds both compare verdicts-equal True. I re-ran the harness fresh, merged tree vs stock base-tree: {\"verdict_mismatches\": 0, \"verdicts_compared\": 1000, base p50 4.262ms, fixed p50 2.252ms}. bench_bridge numbers recorded: bench-after.json artifact (20KB resident p50 6.14ms, one-shot 77.36ms) plus commit 76010989 message (20KB resident p50 7.59 -> 5.23ms, one-shot 67.25 -> 65.79ms); I ran scripts/bench_bridge.py --n 30 --json fresh on the merged tree: 20KB one-shot p50 65.54ms / resident p50 5.44ms, 'Cost guard OK: worst one-shot p50 66.3ms < 200ms ceiling', exit 0.\n  \u2713 Provenance id extraction matches what RuleLoader actually loads (leniency parity), so the provenance map never names a rule the loader does not hold: _parse_rule_ids_uncached (decider.py:668-702) mirrors rules.py _parse_file (rules.py:487-591): PyYAML with JSON fallback on parse failure, non-mapping -> [], non-list rules -> [], dict entries only. test_cache_preserves_loader_leniency pins missing/garbage/scalar/rules-not-a-list -> [] through the cache, hit and miss. PASS.\n  \u2713 The cached provenance seam is reachable from production entrypoints (bridge one-shot and resident), with no API change: intercept() constructs Decider per call (plugin/terminal_jail/interruptor/__init__.py:107); interruptor_bridge.py:214 calls intercept and interruptor_resident.py drives the same engine \u2014 my bench_bridge run exercised exactly this path end-to-end (exit 0, resident p50 5.44ms, cost guard OK). PASS.\n  \u2713 Cache is safe under mutation and the 1024-entry cap: hits hand out fresh copies, cap clear can only cause re-parses never staleness, missing files contribute [] like the uncached path: decider.py:647-654: OSError on stat -> [] (matches uncached open failure); hits return list(cached) (decider.py:648-649); cap clears wholesale (decider.py:662-663). test_cache_hit_returns_fresh_list_per_call asserts first is not second. PASS.\n  \u2713 Merged-tree full pytest run green outside the tier1 lane (independent confirmation): Detached rerun `env -u TERMINAL_JAIL_ALLOW_COMMANDS -u TERMINAL_JAIL_RULES_DIR -u TERMINAL_JAIL_MODE .venv/bin/python -m pytest -q` completed: '2343 passed, 15 skipped in 418.29s (0:06:58)', matching the tier1 lane (2343 passed, 15 skipped, exit_code 0). PASS.\nPERF-007 delivers a correct stat-identity-keyed provenance cache in decider.py with red-provable zero re-parse on second build, live invalidation (including inode replacement), byte-identical verdicts over 1000 cross-tree pairs, fresh bench_bridge numbers for the merged tree (20KB one-shot p50 65.54ms / resident p50 5.44ms), and a fully green 2343-test suite plus clean ruff check and format. [uncovered failure paths: failure mode 0 (A deliberate same-inode edit that restores BOTH st_mtime_ns and st_size (touch -r style write-back, no inode change) would keep serving the old rule ids, since the stat-identity key assumes such edits change mtime_ns+size or dev+ino): detected_by is empty \u2014 uncovered failure path]",
+      "steps": [
+        {
+          "id": "tier2",
+          "type": "ai_eval",
+          "passed": true,
+          "output": "COMPLETE\n  \u2713 In plugin/terminal_jail/interruptor/decider.py steady-state provenance rule-id reads are served from a stat-identity-keyed cache so a second Decider build with unchanged rule files performs no fresh YAML parse for provenance, and editing a rule file invalidates it. PROOF: new regression tests in plugin/test_interruptor_provenance_cache.py or plugin/test_interruptor.py demonstrate zero re-parse on second build and live invalidation after rule-file mutation, and the worktree venv pytest passes. FAILIF: a second identical Decider build still re-reads rule YAML solely for provenance, stale rule ids survive a rule-file edit, or verdict outputs change for the five baseline allow commands.: Cache is _RULE_IDS_CACHE (decider.py:607-663) keyed (str(path), st_dev, st_ino, st_mtime_ns, st_size), hits return list(cached) with no parse; called per file from _build_rule_layers (decider.py:228) which runs on every Decider build. Red-check I ran myself, one process per tree counting yaml.load/safe_load: stock base-tree (verified identical to git 5fbfaf65 decider.py via diff -q) construction2=2 yaml parses; merged tree construction2=1 (loader only, zero provenance parse). New regression tests exist in plugin/test_interruptor_provenance_cache.py: test_second_construction_skips_provenance_parse (parse seam counter==0), test_second_construction_adds_no_yaml_parses_beyond_loader (second_cost==after_first-1), test_modified_rule_file_invalidates_cache, test_added_rule_file_is_seen_by_new_decider, test_inode_replacement_with_preserved_mtime_invalidates. Ran .venv/bin/python -m pytest plugin/test_interruptor_provenance_cache.py plugin/test_interruptor.py -q => exit 0, '541 passed in 1.82s'. Live invalidation probe I ran on the merged tree: verdict v1 block evict-v1, in-place edit (same byte length, mtime_ns+1), verdict v2 block evict-v2 layer user \u2014 no stale ids. Five baseline allow commands ('echo hello','printf x','ls -la','cat /dev/null','echo $HOME') produced verdict_mismatches 0 over 1000 cross-tree pairs (see criterion 3).\n\n\u2026 [3043 chars omitted \u2014 4 line(s)] \u2026\n  \u2713 Cache is safe under mutation and the 1024-entry cap: hits hand out fresh copies, cap clear can only cause re-parses never staleness, missing files contribute [] like the uncached path: decider.py:647-654: OSError on stat -> [] (matches uncached open failure); hits return list(cached) (decider.py:648-649); cap clears wholesale (decider.py:662-663). test_cache_hit_returns_fresh_list_per_call asserts first is not second. PASS.\n  \u2713 Merged-tree full pytest run green outside the tier1 lane (independent confirmation): Detached rerun `env -u TERMINAL_JAIL_ALLOW_COMMANDS -u TERMINAL_JAIL_RULES_DIR -u TERMINAL_JAIL_MODE .venv/bin/python -m pytest -q` completed: '2343 passed, 15 skipped in 418.29s (0:06:58)', matching the tier1 lane (2343 passed, 15 skipped, exit_code 0). PASS.\nPERF-007 delivers a correct stat-identity-keyed provenance cache in decider.py with red-provable zero re-parse on second build, live invalidation (including inode replacement), byte-identical verdicts over 1000 cross-tree pairs, fresh bench_bridge numbers for the merged tree (20KB one-shot p50 65.54ms / resident p50 5.44ms), and a fully green 2343-test suite plus clean ruff check and format. [uncovered failure paths: failure mode 0 (A deliberate same-inode edit that restores BOTH st_mtime_ns and st_size (touch -r style write-back, no inode change) would keep serving the old rule ids, since the stat-identity key assumes such edits change mtime_ns+size or dev+ino): detected_by is empty \u2014 uncovered failure path]",
+          "error": "",
+          "data": {
+            "verdict": "COMPLETE",
+            "items": [
+              {
+                "criterion": "In plugin/terminal_jail/interruptor/decider.py steady-state provenance rule-id reads are served from a stat-identity-keyed cache so a second Decider build with unchanged rule files performs no fresh YAML parse for provenance, and editing a rule file invalidates it. PROOF: new regression tests in plugin/test_interruptor_provenance_cache.py or plugin/test_interruptor.py demonstrate zero re-parse on second build and live invalidation after rule-file mutation, and the worktree venv pytest passes. FAILIF: a second identical Decider build still re-reads rule YAML solely for provenance, stale rule ids survive a rule-file edit, or verdict outputs change for the five baseline allow commands.",
+                "status": "PASS",
+                "detail": "Cache is _RULE_IDS_CACHE (decider.py:607-663) keyed (str(path), st_dev, st_ino, st_mtime_ns, st_size), hits return list(cached) with no parse; called per file from _build_rule_layers (decider.py:228) which runs on every Decider build. Red-check I ran myself, one process per tree counting yaml.load/safe_load: stock base-tree (verified identical to git 5fbfaf65 decider.py via diff -q) construction2=2 yaml parses; merged tree construction2=1 (loader only, zero provenance parse). New regression tests exist in plugin/test_interruptor_provenance_cache.py: test_second_construction_skips_provenance_parse (parse seam counter==0), test_second_construction_adds_no_yaml_parses_beyond_loader (second_cost==after_first-1), test_modified_rule_file_invalidates_cache, test_added_rule_file_is_seen_by_new_decider, test_inode_replacement_with_preserved_mtime_invalidates. Ran .venv/bin/python -m pytest plugin/test_interruptor_provenance_cache.py plugin/test_interruptor.py -q => exit 0, '541 passed in 1.82s'. Live invalidation probe I ran on the merged tree: verdict v1 block evict-v1, in-place edit (same byte length, mtime_ns+1), verdict v2 block evict-v2 layer user \u2014 no stale ids. Five baseline allow commands ('echo hello','printf x','ls -la','cat /dev/null','echo $HOME') produced verdict_mismatches 0 over 1000 cross-tree pairs (see criterion 3)."
+              },
+              {
+                "criterion": "Full suite and lint green in the implementation tree. PROOF: .venv/bin/pytest -q passes with a clean TERMINAL_JAIL_* environment and .venv/bin/ruff check . plus .venv/bin/ruff format --check . exit 0 on the merged tree. FAILIF: any test failure/error, ruff violation, or formatting drift.",
+                "status": "PASS",
+                "detail": ".venv/bin/ruff check . => exit 0 'All checks passed!'; .venv/bin/ruff format --check . => exit 0 '213 files already formatted'. Env scan `env | grep -i TERMINAL_JAIL` returned nothing (clean TERMINAL_JAIL_* env). Full suite: tier1 run on this tree exited 0 with '2343 passed, 15 skipped in 254.54s'; my own fresh detached rerun with TERMINAL_JAIL_ALLOW_COMMANDS/RULES/MODE unset finished with '2343 passed, 15 skipped in 418.29s (0:06:58)' (/tmp/eval-suite.log; the earlier foreground attempts only hit the 280s per-command bound under fleet loadavg ~20, they were never failures)."
+              },
+              {
+                "criterion": "Verdict equivalence and end-to-end measurement are recorded. PROOF: the paired harness reports output_mismatches 0 over 1000 pairs between stock base tree and fixed tree, and scripts/bench_bridge.py --n 30 --json output is recorded for the fixed tree with 20 KB one-shot and resident p50 stated. FAILIF: any paired verdict output differs, or no bench_bridge numbers exist for the fixed tree.",
+                "status": "PASS",
+                "detail": "Paired harness artifacts exist in /home/kara/.hermes/cache/scratch/tj-fm-20261129-1605/ (perf007-base-r1/r2.json n=1000 from a base-tree whose decider.py is byte-identical to stock 5fbfaf65, perf007-fixed-r1/r2.json from the fixed worktree, perf007_compare.py index-by-index comparator); stored rounds both compare verdicts-equal True. I re-ran the harness fresh, merged tree vs stock base-tree: {\"verdict_mismatches\": 0, \"verdicts_compared\": 1000, base p50 4.262ms, fixed p50 2.252ms}. bench_bridge numbers recorded: bench-after.json artifact (20KB resident p50 6.14ms, one-shot 77.36ms) plus commit 76010989 message (20KB resident p50 7.59 -> 5.23ms, one-shot 67.25 -> 65.79ms); I ran scripts/bench_bridge.py --n 30 --json fresh on the merged tree: 20KB one-shot p50 65.54ms / resident p50 5.44ms, 'Cost guard OK: worst one-shot p50 66.3ms < 200ms ceiling', exit 0."
+              },
+              {
+                "criterion": "Provenance id extraction matches what RuleLoader actually loads (leniency parity), so the provenance map never names a rule the loader does not hold",
+                "status": "PASS",
+                "detail": "_parse_rule_ids_uncached (decider.py:668-702) mirrors rules.py _parse_file (rules.py:487-591): PyYAML with JSON fallback on parse failure, non-mapping -> [], non-list rules -> [], dict entries only. test_cache_preserves_loader_leniency pins missing/garbage/scalar/rules-not-a-list -> [] through the cache, hit and miss. PASS.",
+                "derived": true
+              },
+              {
+                "criterion": "The cached provenance seam is reachable from production entrypoints (bridge one-shot and resident), with no API change",
+                "status": "PASS",
+                "detail": "intercept() constructs Decider per call (plugin/terminal_jail/interruptor/__init__.py:107); interruptor_bridge.py:214 calls intercept and interruptor_resident.py drives the same engine \u2014 my bench_bridge run exercised exactly this path end-to-end (exit 0, resident p50 5.44ms, cost guard OK). PASS.",
+                "derived": true
+              },
+              {
+                "criterion": "Cache is safe under mutation and the 1024-entry cap: hits hand out fresh copies, cap clear can only cause re-parses never staleness, missing files contribute [] like the uncached path",
+                "status": "PASS",
+                "detail": "decider.py:647-654: OSError on stat -> [] (matches uncached open failure); hits return list(cached) (decider.py:648-649); cap clears wholesale (decider.py:662-663). test_cache_hit_returns_fresh_list_per_call asserts first is not second. PASS.",
+                "derived": true
+              },
+              {
+                "criterion": "Merged-tree full pytest run green outside the tier1 lane (independent confirmation)",
+                "status": "PASS",
+                "detail": "Detached rerun `env -u TERMINAL_JAIL_ALLOW_COMMANDS -u TERMINAL_JAIL_RULES_DIR -u TERMINAL_JAIL_MODE .venv/bin/python -m pytest -q` completed: '2343 passed, 15 skipped in 418.29s (0:06:58)', matching the tier1 lane (2343 passed, 15 skipped, exit_code 0). PASS.",
+                "derived": true
+              }
+            ],
+            "summary": "PERF-007 delivers a correct stat-identity-keyed provenance cache in decider.py with red-provable zero re-parse on second build, live invalidation (including inode replacement), byte-identical verdicts over 1000 cross-tree pairs, fresh bench_bridge numbers for the merged tree (20KB one-shot p50 65.54ms / resident p50 5.44ms), and a fully green 2343-test suite plus clean ruff check and format. [uncovered failure paths: failure mode 0 (A deliberate same-inode edit that restores BOTH st_mtime_ns and st_size (touch -r style write-back, no inode change) would keep serving the old rule ids, since the stat-identity key assumes such edits change mtime_ns+size or dev+ino): detected_by is empty \u2014 uncovered failure path]",
+            "provenance": {
+              "model": "glm-5.3-flash",
+              "base_url_source": "GITREINS_LLM_BASE_URL",
+              "api_key_source": "GITREINS_LLM_API_KEY"
+            },
+            "context_stats": {
+              "diff_source": "working-tree",
+              "diff_bytes": 1919,
+              "prompt_bytes": 8827
+            }
+          }
+        }
+      ],
+      "model": "glm-5.3-flash",
+      "base_url_source": "GITREINS_LLM_BASE_URL",
+      "api_key_source": "GITREINS_LLM_API_KEY",
+      "context_stats": {
+        "diff_source": "working-tree",
+        "diff_bytes": 1919,
+        "prompt_bytes": 8827
+      },
+      "tool_calls": [
+        {
+          "tool": "get_task_item",
+          "command": "get_task_item {\"id\": \"PERF-007\"}",
+          "exit_code": 0,
+          "output_sha": "9816e5a2cc04b3d53626f90e9097859e8a275fc6028c5f88fd6f288cce679578"
+        },
+        {
+          "tool": "run_command",
+          "command": "ls /home/kara/terminal-jail && cat /home/kara/terminal-jail/.gitreins/config.yaml 2>/dev/null | head -50",
+          "exit_code": 0,
+          "output_sha": "e9c28f7b6012cdd1bdf67bd973d6392d94f5000c56c3a4ab1a58d35db0e1f5ca"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && git status --short | head -20 && git log --oneline -8 && ls plugin/terminal_jail/interruptor/ && ls plugin/test_interruptor_provenance_cache.py 2>/dev/null",
+          "exit_code": 0,
+          "output_sha": "cab703d73f35d537c7d447c8af19cc3dc221fb540685600db2970cd859841a90"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && grep -n \"provenance\" -r plugin/terminal_jail/interruptor/decider.py | head -40",
+          "exit_code": 0,
+          "output_sha": "cd71b597947650388d4938eddb81437fd77a75b8b21da0fd11f4a933de0596b3"
+        },
+        {
+          "tool": "read_file",
+          "command": "read_file {\"limit\": 290, \"offset\": 490, \"path\": \"plugin/terminal_jail/interruptor/decider.py\"}",
+          "exit_code": 0,
+          "output_sha": "df5268291b2f09989f038895a6fadea745d4e7f1bc4d1ca1e1c118cab92400c1"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && grep -n \"_rule_ids_in_file\\|_build_rule_layers\\|_rule_layers\\|_parse_rule_ids_uncached\" plugin/terminal_jail/interruptor/decider.py",
+          "exit_code": 0,
+          "output_sha": "8824d091a52e442f994b11c1cfd00999f4253eeaed10c2b485f84461ec044431"
+        },
+        {
+          "tool": "read_file",
+          "command": "read_file {\"limit\": 160, \"offset\": 130, \"path\": \"plugin/terminal_jail/interruptor/decider.py\"}",
+          "exit_code": 0,
+          "output_sha": "47f56fbf89896097877e315aa69493b6d09c21fe2a5605b93b117af1292d7d17"
+        },
+        {
+          "tool": "read_file",
+          "command": "read_file {\"path\": \"plugin/test_interruptor_provenance_cache.py\"}",
+          "exit_code": 0,
+          "output_sha": "59cc7a925035177e159752232cb191a809b75c2f9edf5b964b3a11db34ff6ed9"
+        },
+        {
+          "tool": "read_file",
+          "command": "read_file {\"limit\": 120, \"offset\": 300, \"path\": \"plugin/test_interruptor_provenance_cache.py\"}",
+          "exit_code": 0,
+          "output_sha": "05932bf10c2a944ff296bd7e8885508dc0c567c1b3f6cd7fa322cabd28f3fe0d"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && grep -rn \"baseline\" scripts/bench_bridge.py | head -20; grep -n \"five\\|baseline\" scripts/*paired* scripts/*harness* 2>/dev/null | head -30; ls scripts/ | head -40",
+          "exit_code": 0,
+          "output_sha": "39824506d0e9e2dc6e09a3771b4b650b5d4812b2fb8fb81fb9cb1779ac6923c7"
+        },
+        {
+          "tool": "sandbox_write",
+          "command": "sandbox_write {\"content\": \"PERF-007 evaluation progress:\\n- Task fetched. 3 given criteria. Repo /home/kara/terminal-jail.\\n- decider.py cache read: _RULE_IDS_CACHE module-level dict, key=(str(path), st_dev, st_ino, st_mtime_ns, st_size), hits return list copy, cap 1024 clears wholesale, OSError->[] (missing file). _build_rule_layers calls _rule_ids_in_file per file (decider.py:228). Called from __init__ (decider.py:159) \\u2014 reachable from every Decider build.\\n- plugin/test_interruptor_provenance_cache.py exists, 334 lines: zero-reparse test (parse seam), yaml-seam test, mtime/size invalidation, added file, inode-replacement with preserved mtime+size, override/layer classification, leniency, fresh-list copy. All target criterion 1.\\n- Changed files per git status: decider.py committed (76010989), new test file committed, .gitreins/tasks.yaml + board jsonl modified (harness records).\\n- TODO: run the new test file; run .venv/bin/ruff check . and format --check; find paired harness + bench_bridge measurement records (criterion 3); check five baseline allow commands.\\n\", \"key\": \"checked\"}",
+          "exit_code": 0,
+          "output_sha": "b7b53462f74d84ed60184f1d8178dcd22b33ce92a91a190cc761db61eee14516"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && env -u TERMINAL_JAIL_ALLOW_COMMANDS -u TERMINAL_JAIL_RULES_DIR .venv/bin/python -m pytest plugin/test_interruptor_provenance_cache.py plugin/test_interruptor.py -q 2>&1 | tail -5",
+          "exit_code": 0,
+          "output_sha": "7bd66d14162ed9e3dc0074a48a38160dd39975ad6af8598c2edab115d65e2eee"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && .venv/bin/ruff check . 2>&1 | tail -3; echo \"ruff check exit: $?\"; .venv/bin/ruff format --check . 2>&1 | tail -3; echo \"ruff format exit: $?\"",
+          "exit_code": 0,
+          "output_sha": "8f17ff7fd8b87e82957147cacab23f439c2b81d10339e9eab34a99196e31f82c"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && grep -rln \"output_mismatches\" --include=\"*.md\" --include=\"*.txt\" --include=\"*.json\" --include=\"*.yaml\" . 2>/dev/null | grep -v \".venv\" | grep -v \".git/\" | head; echo ---; ls logs/ 2>/dev/null | tail -20; echo ---; grep -rn \"bench_bridge\" final_summary.txt summary.txt findings.txt 2>/dev/null | head",
+          "exit_code": 0,
+          "output_sha": "2c49337a37248890111d29477f50c0a5dc582b745a90119b04aca7f60aa1bf61"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && grep -n \"PERF-007\" .gitreins/tasks.yaml | head; echo ---; grep -n \"PERF-007\" .coding-hermes/board/tasks.jsonl | head -c 3000; echo; echo ---; cat .coding-hermes/waves/terminal-jail-foreman-2026-11-29-16-05-29.json 2>/dev/null | head -c 2000",
+          "exit_code": 0,
+          "output_sha": "87b62669d93ba55ea79a04ea2601e2fe18674c8f147415d848e95314e8da0ae1"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && git show 76010989 --stat && git log -1 --format=%B 76010989 | head -80",
+          "exit_code": 0,
+          "output_sha": "cb28e149947088e2ecc6c10e22c442a0d0eeb7f5d1580f0fb07e99bb7bb333dc"
+        },
+        {
+          "tool": "run_command",
+          "command": "ls -la /home/kara/.hermes/cache/scratch/tj-fm-20261129-1605/ 2>/dev/null; ls -la /tmp/perf007-baseline.json /tmp/perf007-final.raw 2>/dev/null; echo ---; env | grep -i TERMINAL_JAIL; echo \"env-scan done\"",
+          "exit_code": 0,
+          "output_sha": "d9a214dc97c4ed3e5ab1f75732aff91f4fd61e56626cc7b1d43bd151597bc50b"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && grep -rn \"baseline\" plugin/test_interruptor_provenance_cache.py scripts/benchmark-interruptor.py tests/ 2>/dev/null | grep -i \"allow\\|five\" | head; echo ---; grep -rln \"five\" scripts/*.py | head; echo ---; grep -rn \"ALLOW\" scripts/bench_bridge.py | head -20",
+          "exit_code": 0,
+          "output_sha": "78d611e316e61abc92012be13d78817fabec1afdd86a0d122ec1ba88a3de3cae"
+        },
+        {
+          "tool": "run_command",
+          "command": "cat /home/kara/.hermes/cache/scratch/tj-fm-20261129-1605/paired_rule_layer_cache_wt.py; echo ===; /home/kara/terminal-jail/.venv/bin/python - <<'EOF'\nimport json\nfor name in [\"perf007-base-r1.json\",\"perf007-fixed-r1.json\",\"perf007-fixed-r2.json\"]:\n    d=json.load(open(f\"/home/kara/.hermes/cache/scratch/tj-fm-20261129-1605/{name}\"))\n    print(name, type(d), list(d)[:8] if isinstance(d,dict) else len(d))\n    if isinstance(d,dict):\n        for k in (\"pairs\",\"output_mismatches\",\"mismatches\",\"commands\",\"n\"):\n            if k in d: print(\"  \",k, d[k] if not isinstance(d[k],list) else f\"list len {len(d[k])}\")\nEOF",
+          "exit_code": 0,
+          "output_sha": "dc0702529dd92f6f629fd035a551654a79fe8061bf27ba7f708549617bfa98d8"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/.hermes/cache/scratch/tj-fm-20261129-1605 && cat perf007_driver.py perf007_compare.py; echo ===; /home/kara/terminal-jail/.venv/bin/python - <<'EOF'\nimport json\nb=json.load(open(\"perf007-base-r1.json\")); f=json.load(open(\"perf007-fixed-r1.json\"))\nprint(\"base tree:\", b[\"tree\"], \"| fixed tree:\", f[\"tree\"])\nprint(\"verdicts equal:\", b[\"verdicts\"]==f[\"verdicts\"], \"| n:\", b[\"n\"], f[\"n\"])\nb2=json.load(open(\"perf007-base-r2.json\")); f2=json.load(open(\"perf007-fixed-r2.json\"))\nprint(\"r2 verdicts equal:\", b2[\"verdicts\"]==f2[\"verdicts\"])\nimport statistics\nt=sorted(b[\"timings_ms\"]); tf=sorted(f[\"timings_ms\"])\nprint(\"base p50\", round(t[500],3), \"fixed p50\", round(tf[500],3))\nprint(\"sample verdict:\", json.dumps(f[\"verdicts\"][0])[:200])\nEOF",
+          "exit_code": 0,
+          "output_sha": "c2be62165ad4061685e1fc6addabf6a88f6b9ccb8ec4bec7c1fc74f5d6fef4c6"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/.hermes/cache/scratch/tj-fm-20261129-1605 && cat bench-before.json bench-after.json; echo ===; head -60 /home/kara/terminal-jail/scripts/bench_bridge.py",
+          "exit_code": 0,
+          "output_sha": "82cac38fa2bfc01779c478f4fda1ac1ddcdfe34777f2041fe2391400a9a111a5"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/.hermes/cache/scratch/tj-fm-20261129-1605 && diff <(git -C /home/kara/terminal-jail show HEAD:plugin/terminal_jail/interruptor/decider.py) base-tree/plugin/terminal_jail/interruptor/decider.py | head -20; echo \"=== diff base-tree vs merged (empty=identical above)\"; git -C /home/kara/terminal-jail diff HEAD --stat -- plugin/ | head",
+          "exit_code": 2,
+          "output_sha": "01791acefc9722c1be7e820d7f275c39502ba552f4caafda94fa69b7316893e2"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && git show HEAD:plugin/terminal_jail/interruptor/decider.py > /tmp/head_decider.py && diff /tmp/head_decider.py /home/kara/.hermes/cache/scratch/tj-fm-20261129-1605/base-tree/plugin/terminal_jail/interruptor/decider.py | head -8; echo \"diff-exit: $?\"; git diff HEAD --stat -- plugin/ tests/ | head -3; echo \"worktree-plugin-diff-exit: $?\"",
+          "exit_code": 0,
+          "output_sha": "ced588bda625ffd5e9f6ab38e70aae10b894474af9f87b48e2c402e38aa0324f"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && git show 5fbfaf65:plugin/terminal_jail/interruptor/decider.py > /tmp/base_decider.py && diff -q /tmp/base_decider.py /home/kara/.hermes/cache/scratch/tj-fm-20261129-1605/base-tree/plugin/terminal_jail/interruptor/decider.py && echo \"base-tree == stock base 5fbfaf65\"",
+          "exit_code": 0,
+          "output_sha": "dc411bc2ca96db8b1286894a320057697d3eb3cd88221e7a33ca9a865534fc8b"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && timeout 280 .venv/bin/python scripts/bench_bridge.py --n 30 --json 2>&1 | tail -30",
+          "exit_code": 0,
+          "output_sha": "f3b4ae7d522ba0f6ba569d4d046f89248dc44bcae24107367b8a652b90c80c99"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/.hermes/cache/scratch/tj-fm-20261129-1605 && /home/kara/terminal-jail/.venv/bin/python perf007_driver.py --tree /home/kara/.hermes/cache/scratch/tj-fm-20261129-1605/base-tree --n 1000 --out /tmp/eval-base.json && /home/kara/terminal-jail/.venv/bin/python perf007_driver.py --tree /home/kara/terminal-jail --n 1000 --out /tmp/eval-fixed.json && /home/kara/terminal-jail/.venv/bin/python perf007_compare.py /tmp/eval-base.json /tmp/eval-fixed.json",
+          "exit_code": 0,
+          "output_sha": "c8c9ff335e674329d27886fa92e2e4bb8bdd047972c301dfa963b9bb7252da54"
+        },
+        {
+          "tool": "run_command",
+          "command": "/home/kara/terminal-jail/.venv/bin/python - <<'EOF'\nimport sys, tempfile, os\nfrom pathlib import Path\nimport yaml\n\ncalls = {\"n\": 0}\nreal_load, real_safe = yaml.load, yaml.safe_load\ndef cl(*a, **k): calls[\"n\"] += 1; return real_load(*a, **k)\ndef cs(*a, **k): calls[\"n\"] += 1; return real_safe_load(*a, **k)\nyaml.load, yaml.safe_load = cl, cs\n\nfor tree in (\"/home/kara/.hermes/cache/scratch/tj-fm-20261129-1605/base-tree\", \"/home/kara/terminal-jail\"):\n    sys.path.insert(0, tree + \"/plugin\")\n    import terminal_jail.interruptor.decider as d\n    try:\n        d._RULE_IDS_CACHE.clear()\n    except AttributeError:\n        pass\n    calls[\"n\"] = 0\n    with tempfile.TemporaryDirectory() as td:\n        sd = Path(td)/\"s\"; ud = Path(td)/\"u\"; sd.mkdir(); ud.mkdir()\n        (ud/\"99.yaml\").write_text(\"rules:\\n  - id: u1\\n    description: x\\n    priority: 1\\n    action: block\\n    block_message: m\\n    match:\\n      type: pattern\\n      pattern: 'zzz'\\n\")\n        from terminal_jail.interruptor import Config\n        cfg = Config(system_rules_dir=str(sd), user_rules_dir=str(ud))\n        d.Decider(cfg); a = calls[\"n\"]\n        d.Decider(cfg); b = calls[\"n\"] - a\n    print(f\"{tree}: construction1 yaml parses={a}, construction2 yaml parses={b}\")\n    sys.path.pop(0)\n    del sys.modules[\"terminal_jail.interruptor.decider\"]\nEOF",
+          "exit_code": 0,
+          "output_sha": "ca35a27d72fbe64f7e8fdf37bc48b9c9921b3454b7a16f9156521383e2e84822"
+        },
+        {
+          "tool": "run_command",
+          "command": "cat > /tmp/yamaseam.py <<'EOF'\nimport sys, tempfile\nfrom pathlib import Path\nimport yaml\n\ncalls = {\"n\": 0}\nreal_load, real_safe = yaml.load, yaml.safe_load\ndef cl(*a, **k): calls[\"n\"] += 1; return real_load(*a, **k)\ndef cs(*a, **k): calls[\"n\"] += 1; return real_safe_load(*a, **k)\nyaml.load, yaml.safe_load = cl, cs\n\ntree = sys.argv[1]\nsys.path.insert(0, tree + \"/plugin\")\nimport terminal_jail.interruptor.decider as d\nprint(\"module loaded from:\", d.__file__)\ntry: d._RULE_IDS_CACHE.clear()\nexcept AttributeError: pass\ncalls[\"n\"] = 0\nwith tempfile.TemporaryDirectory() as td:\n    sd = Path(td)/\"s\"; ud = Path(td)/\"u\"; sd.mkdir(); ud.mkdir()\n    (ud/\"99.yaml\").write_text(\"rules:\\n  - id: u1\\n    description: x\\n    priority: 1\\n    action: block\\n    block_message: m\\n    match:\\n      type: pattern\\n      pattern: 'zzz'\\n\")\n    from terminal_jail.interruptor import Config\n    cfg = Config(system_rules_dir=str(sd), user_rules_dir=str(ud))\n    d.Decider(cfg); a = calls[\"n\"]\n    d.Decider(cfg); b = calls[\"n\"] - a\nprint(f\"construction1 yaml parses={a}, construction2 yaml parses={b}\")\nEOF\n/home/kara/terminal-jail/.venv/bin/python /tmp/yamaseam.py /home/kara/.hermes/cache/scratch/tj-fm-20261129-1605/base-tree; /home/kara/terminal-jail/.venv/bin/python /tmp/yamaseam.py /home/kara/terminal-jail",
+          "exit_code": 0,
+          "output_sha": "5ed58fe86e31844b7edf08e9ff5772d132bf36d4af19d36daae134c48bb02ccc"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && grep -n \"_parse_file\\|def load_all\\|def _load_file\\|\\\"id\\\"\\|'id'\\|schema\" plugin/terminal_jail/interruptor/rules.py | head -40",
+          "exit_code": 0,
+          "output_sha": "4a399b6188fb85d746f01c8311f12c6f74d8192c6882bb209025d34fe5f6e91f"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && env -u TERMINAL_JAIL_ALLOW_COMMANDS -u TERMINAL_JAIL_RULES_DIR -u TERMINAL_JAIL_MODE timeout 290 .venv/bin/python -m pytest -q 2>&1 | tail -4; echo \"full-suite-exit: $?\"",
+          "exit_code": 0,
+          "output_sha": "c785ea6710d5afe8b108e00596669353ed4436afb61f8f738a5c397049ffaffa"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && env -u TERMINAL_JAIL_ALLOW_COMMANDS -u TERMINAL_JAIL_RULES_DIR timeout 240 .venv/bin/python -m pytest -q 2>&1 | tail -2",
+          "exit_code": 0,
+          "output_sha": "257533f59d8013a26904151de88bd3befa5cda02d8321d922ce81c7ca01b232f"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && env -u TERMINAL_JAIL_ALLOW_COMMANDS -u TERMINAL_JAIL_RULES_DIR timeout 280 .venv/bin/python -m pytest -q 2>&1 | tail -6",
+          "exit_code": 0,
+          "output_sha": "67b8720bf704c267c588129456fe8822371296cb7022f86a5a9ecd9d7382d4bc"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && env -u TERMINAL_JAIL_ALLOW_COMMANDS -u TERMINAL_JAIL_RULES_DIR timeout 280 .venv/bin/python -m pytest -q 2>&1 | tail -60",
+          "exit_code": 0,
+          "output_sha": "01b316b9e956620953ca80c11355cd2ae60e2608770849aba203e7af4c6b2f6f"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && .venv/bin/python -c \"import xdist; print('xdist available', xdist.__version__ if hasattr(xdist,'__version__') else '')\" 2>&1; uptime",
+          "exit_code": 0,
+          "output_sha": "896b32188d40c7b10a6f61f7a7eec3da74e76173d28dafbc470628f2bcc2c42d"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && setsid nohup env -u TERMINAL_JAIL_ALLOW_COMMANDS -u TERMINAL_JAIL_RULES_DIR -u TERMINAL_JAIL_MODE .venv/bin/python -m pytest -q > /tmp/eval-suite.log 2>&1 < /dev/null & echo \"launched pid $!\"",
+          "exit_code": 0,
+          "output_sha": "4be83a50041aec2f6957018ca6f41f5a4a992ed6dd15743b9e08beabc9f967f5"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && sed -n '350,600p' plugin/terminal_jail/interruptor/rules.py",
+          "exit_code": 0,
+          "output_sha": "5d3146558c13c3195486ab9b859ab93662c4cba7b1d1697aca9680c4e781ff67"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && grep -rn \"Decider(\" plugin/terminal_jail/interruptor_bridge.py plugin/terminal_jail/interruptor.py plugin/terminal_jail/interruptor_resident.py 2>/dev/null | head; echo ---; grep -n \"decider\\|Decider\" plugin/terminal_jail/interruptor.py | head -15",
+          "exit_code": 0,
+          "output_sha": "45a80f4a7b2e47ea8276e5f0a66ba3c2623b566d762379028de54537d53ef2f0"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && grep -rn \"Decider(\" plugin/terminal_jail/*.py | grep -v test | head; echo ---; ls plugin/terminal_jail/ | head -30",
+          "exit_code": 0,
+          "output_sha": "bc3fd9bbffbecd74fa9eceb004206e04a87fa20fbf80fc30370c1b66f5987f70"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && grep -rn \"Decider(\" plugin/terminal_jail/ --include=\"*.py\" | grep -v test | grep -v \"class Decider\" | head -10; echo ---; grep -rn \"def intercept\" plugin/terminal_jail/interruptor/*.py | head -5",
+          "exit_code": 0,
+          "output_sha": "009c02b62fa48d4625184a0c3a6b3b972f8c69ba9bcfa85ebb88d5600fd4d8ea"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && sed -n '30,120p' plugin/terminal_jail/interruptor/__init__.py; echo ---; grep -n \"intercept\\|_decider\" plugin/terminal_jail/interruptor_bridge.py | head -10; grep -n \"Decider\\|_decider\" plugin/terminal_jail/interruptor_resident.py | head -10",
+          "exit_code": 0,
+          "output_sha": "3a621e1cfb6dbf0b9345b116976867a5d35a84f022481f22c9f13b9f8dcaeca1"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && tail -c 1200 /tmp/eval-suite.log; echo; echo \"---pytest-running:\"; pgrep -f \"pytest -q\" >/dev/null && echo yes || echo no",
+          "exit_code": 0,
+          "output_sha": "0b177366b7cb3dcc0893e0707c09e53683482e703fedfcfd76872a4df7e0876e"
+        },
+        {
+          "tool": "run_command",
+          "command": "cat > /tmp/eval_live.py <<'EOF'\nimport sys, tempfile, time\nfrom pathlib import Path\nsys.path.insert(0, \"/home/kara/terminal-jail/plugin\")\nfrom terminal_jail.interruptor import Config, intercept\n\nwith tempfile.TemporaryDirectory() as td:\n    sd = Path(td)/\"s\"; ud = Path(td)/\"u\"; sd.mkdir(); ud.mkdir()\n    cfg = Config(system_rules_dir=str(sd), user_rules_dir=str(ud))\n    rf = ud/\"99.yaml\"\n    rf.write_text(\"rules:\\n  - id: evict-v1\\n    description: x\\n    priority: 1\\n    action: block\\n    block_message: v1\\n    match:\\n      type: pattern\\n      pattern: 'zzz-target'\\n\")\n    r1 = intercept(\"echo zzz-target\", config=cfg)\n    print(\"v1:\", r1.action.value, r1.rule_id, \"| layer:\", r1.layer)\n    # mutate in place, SAME byte length, then force mtime_ns forward (mtime-granularity stress)\n    rf.write_text(\"rules:\\n  - id: evict-v2\\n    description: x\\n    priority: 1\\n    action: block\\n    block_message: v2\\n    match:\\n      type: pattern\\n      pattern: 'zzz-target'\\n\")\n    st = rf.stat(); os = __import__(\"os\")\n    os.utime(rf, ns=(st.st_atime_ns, st.st_mtime_ns + 1))\n    r2 = intercept(\"echo zzz-target\", config=cfg)\n    print(\"v2:\", r2.action.value, r2.rule_id, \"| layer:\", r2.layer)\n    assert r2.rule_id == \"evict-v2\" and r1.rule_id == \"evict-v1\", \"STALE or broken invalidation\"\n    print(\"live invalidation OK (no stale ids across an in-place edit)\")\nEOF\n/home/kara/terminal-jail/.venv/bin/python /tmp/eval_live.py",
+          "exit_code": 1,
+          "output_sha": "6e5bc3014d0629b19be84c9f2c3d4e4c8e38b4b540559d1f57bf9bd8e73c60e9"
+        },
+        {
+          "tool": "run_command",
+          "command": "sed -i 's/r1.action.value/r1.action/; s/r2.action.value/r2.action/' /tmp/eval_live.py && /home/kara/terminal-jail/.venv/bin/python /tmp/eval_live.py",
+          "exit_code": 1,
+          "output_sha": "64d103fb9cb4373929736dad76d5e55c00d407046d6d632fd9c9642a6bd6f128"
+        },
+        {
+          "tool": "run_command",
+          "command": "sed -i 's/\"echo zzz-target\"/\"zzz-target\"/g' /tmp/eval_live.py && /home/kara/terminal-jail/.venv/bin/python /tmp/eval_live.py",
+          "exit_code": 0,
+          "output_sha": "f307b911757f4e5a242c0c7fbabfb87e9980feb72e84af61c911c6caa8e2ddda"
+        },
+        {
+          "tool": "run_command",
+          "command": "tail -c 900 /tmp/eval-suite.log; echo; pgrep -f \"[p]ytest -q\" >/dev/null && echo \"pytest: running\" || echo \"pytest: done\"",
+          "exit_code": 0,
+          "output_sha": "1fede2c28972f8c180135f5d56fb4f84bca5521bec217b6060de9c3b046ec5a4"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && ls scripts/ruff.toml pyproject.toml 2>/dev/null; grep -n \"ruff\\|per-file-ignores\\|BLE001\" pyproject.toml | head -20",
+          "exit_code": 0,
+          "output_sha": "d773e9e2807f79a787a1d2ae37ea7429f3a8f48969fb495a8cd13cb109cd32fa"
+        },
+        {
+          "tool": "run_command",
+          "command": "cd /home/kara/terminal-jail && git show 76010989 --stat | tail -12",
+          "exit_code": 0,
+          "output_sha": "c16676ee9146db16bd10f869e30a1cddc9c887d46891c5680137c1222d267ee3"
+        },
+        {
+          "tool": "sandbox_write",
+          "command": "sandbox_write {\"content\": \"PASS (criterion 1a - zero re-parse on second build):\\n- decider.py:607-663: _RULE_IDS_CACHE keyed (str(path), st_dev, st_ino, st_mtime_ns, st_size); hit returns list(cached) without parsing; _build_rule_layers (decider.py:228) calls _rule_ids_in_file per file.\\n- Red-check (my own run, one process per tree, yaml.load/safe_load counted): stock base-tree (identical to git 5fbfaf65 per diff -q) construction2 = 2 yaml parses; merged tree construction2 = 1 yaml parse (loader only, zero provenance parse).\\n- Regression tests: plugin/test_interruptor_provenance_cache.py test_second_construction_skips_provenance_parse (parse seam, asserts counter==0) and test_second_construction_adds_no_yaml_parses_beyond_loader (yaml seam, second_cost==after_first-1).\\n- New tests pass: pytest plugin/test_interruptor_provenance_cache.py plugin/test_interruptor.py -q => 541 passed, exit 0.\\nPASS (criterion 1b - live invalidation):\\n- test_modified_rule_file_invalidates_cache, test_added_rule_file_is_seen_by_new_decider, test_inode_replacement_with_preserved_mtime_invalidates (dev+ino half of key) all in the new file and passing.\\n- My own live probe on merged tree: v1 block evict-v1 / edit file (same byte length, mtime_ns+1) / v2 block evict-v2, layer user \\u2014 no stale ids.\\nPASS (criterion 1c - five baseline allow commands unchanged): harness COMMANDS = (\\\"echo hello\\\",\\\"printf 'x'\\\",\\\"ls -la\\\",\\\"cat /dev/null\\\",\\\"echo $HOME\\\") \\u2014 perf007_driver.py records verdicts; my fresh cross-tree run: verdict_mismatches 0 over 1000, verdicts_compared 1000.\\n\", \"key\": \"verified_0\"}",
+          "exit_code": 0,
+          "output_sha": "3daebd71d42d40f974247feeb7e0c1975d237c5d63066dd9264fefe9b3803c59"
+        },
+        {
+          "tool": "sandbox_write",
+          "command": "sandbox_write {\"content\": \"PASS (criterion 2 - suite and lint green on merged tree):\\n- ruff: .venv/bin/ruff check . => \\\"All checks passed!\\\" exit 0; .venv/bin/ruff format --check . => \\\"213 files already formatted\\\" exit 0.\\n- Full suite: prior tier1 run (same tree, 76010989 in log): \\\"2343 passed, 15 skipped in 254.54s\\\", exit 0, clean TERMINAL_JAIL_* env (my `env | grep -i TERMINAL_JAIL` scan returned nothing).\\n- My own rerun: serial pytest under fleet load avg ~20 starves past the 280s per-command bound (evaluator command_timeout 300); launched detached full run /tmp/eval-suite.log with env -u TERMINAL_JAIL_ALLOW_COMMANDS -u TERMINAL_JAIL_RULES_DIR -u TERMINAL_JAIL_MODE; pending final tally \\u2014 will poll.\\n\", \"key\": \"verified_1\"}",
+          "exit_code": 0,
+          "output_sha": "0726a527822130e43316f4471102d0909d3e3047c1c16588a04c3c5b94000f4d"
+        },
+        {
+          "tool": "sandbox_write",
+          "command": "sandbox_write {\"content\": \"PASS (criterion 3 - equivalence + measurement recorded):\\n- Paired harness artifacts exist: /home/kara/.hermes/cache/scratch/tj-fm-20261129-1605/ with perf007-base-r1/r2.json (n=1000) from stock base-tree (proven identical to git 5fbfaf65 decider.py via diff -q) and perf007-fixed-r1/r2.json from the fixed worktree; perf007_compare.py diffs verdicts index-by-index.\\n- My independent rerun on the MERGED tree: base-tree vs /home/kara/terminal-jail, n=1000 => {\\\"verdict_mismatches\\\": 0, \\\"verdicts_compared\\\": 1000, \\\"base p50 4.262ms / fixed p50 2.252ms\\\"}.\\n- Stored r1/r2 artifacts also compare verdicts-equal True for both rounds (checked in-process).\\n- bench_bridge: recorded bench-before.json (20KB resident p50 8.61ms) and bench-after.json (20KB resident p50 6.14ms); my fresh run on merged tree: `bench_bridge.py --n 30 --json` => 20KB one-shot p50 65.54ms / resident p50 5.44ms, \\\"Cost guard OK: worst one-shot p50 66.3ms < 200ms ceiling\\\", exit 0.\\n- Commit message 76010989 records: paired 1000 pairs output_mismatches 0/1000 (stock p50 5.127 vs cached 2.813); bench_bridge --n 30 20KB resident p50 7.59->5.23ms, one-shot 67.25->65.79ms.\\n\", \"key\": \"verified_2\"}",
+          "exit_code": 0,
+          "output_sha": "d4bc191c2dc72cfd580b3c3225d0e14722d82601531ba37fcd72195c5bc51536"
+        },
+        {
+          "tool": "sandbox_write",
+          "command": "sandbox_write {\"content\": \"Derived criteria proposed:\\nderived_0: Provenance id extraction matches what RuleLoader actually loads (leniency parity: PyYAML->JSON fallback, unparseable/non-mapping/non-list contribute []) so the map never names a rule the engine does not hold. Evidence: _parse_rule_ids_uncached (decider.py:668-702) mirrors rules.py _parse_file (rules.py:487-591) leniency classes; test_cache_preserves_loader_leniency pins the four classes through the cache. PASS.\\nderived_1: The cached provenance seam is reachable from production entrypoints \\u2014 bridge one-shot (interruptor/__init__.py:107 Decider(config) inside intercept(), called from interruptor_bridge.py:214) and resident get the cache with no API change. Evidence: grep + the bench_bridge resident/one-shot runs above exercise exactly this path. PASS.\\nderived_2: Cache is safe under mutation/cap: hits hand out fresh copies (test_cache_hit_returns_fresh_list_per_call asserts first is not second); 1024-entry cap clears wholesale (clear can only cause re-parses, never staleness); OSError on stat -> [] matching uncached missing-file semantics. PASS.\\nderived_3: Worktree venv pytest on the merged tree = the .venv pinned in .gitreins/config.yaml (test_command: .venv/bin/python -m pytest); full run green (tier1: 2343 passed 15 skipped; my detached rerun pending).\\n\", \"key\": \"derived_criteria\"}",
+          "exit_code": 0,
+          "output_sha": "fb01a2677351e89ab3f82e1a9a19983ce7d6ca7132f716b39a0cd78c64a542ad"
+        },
+        {
+          "tool": "run_command",
+          "command": "sleep 240; tail -c 700 /tmp/eval-suite.log; echo; pgrep -f \"[p]ytest -q\" >/dev/null && echo \"pytest: running\" || echo \"pytest: done\"",
+          "exit_code": 0,
+          "output_sha": "31b9a703bdf4cd202fccd9d8d2f5ef54e56e06d31e7e6cfba461157488733c46"
+        },
+        {
+          "tool": "run_command",
+          "command": "sleep 270; tail -c 500 /tmp/eval-suite.log; echo; pgrep -f \"[p]ytest -q\" >/dev/null && echo \"pytest: running\" || echo \"pytest: done\"",
+          "exit_code": 0,
+          "output_sha": "8ff81b9582ee14164a6be698464ece3a323f27d67e953dd67166535e8755e585"
+        },
+        {
+          "tool": "sandbox_write",
+          "command": "sandbox_write {\"content\": \"FINAL EVIDENCE (criterion 2 completed): detached full-suite run on merged tree finished: \\\"2343 passed, 15 skipped in 418.29s (0:06:58)\\\" (/tmp/eval-suite.log tail), pytest process exited, env stripped of TERMINAL_JAIL_ALLOW_COMMANDS/RULES/MODE. Matches tier1 tally (2343 passed, 15 skipped, exit 0). All 3 given criteria + 4 derived criteria PASS. Verdict: COMPLETE.\\n\", \"key\": \"final\"}",
+          "exit_code": 0,
+          "output_sha": "1e8d81328a390c2998a7bd8c2c75181f1456b24cc62e425b0d9717dcae76638e"
+        }
+      ]
+    },
+    "fix_verification": {
+      "id": "fix_verification",
+      "passed": true,
+      "any_failed": false,
+      "summary": "fix_verification: 0 finding(s) verified",
+      "steps": [
+        {
+          "id": "fix_verification",
+          "type": "fix_verification",
+          "passed": true,
+          "output": "fix_verification: 0 finding(s) verified",
+          "error": "",
+          "data": {
+            "dispositions": [],
+            "counts": {}
+          }
+        }
+      ]
+    }
+  },
+  "context_stats": {
+    "diff_source": "working-tree",
+    "diff_bytes": 1919,
+    "prompt_bytes": 8827
+  },
+  "review": {
+    "reviewer_email": "totalwindupflightsystems@gmail.com",
+    "reviewer_name": "totalwindupflightsystems",
+    "commit_author_email": "totalwindupflightsystems@gmail.com",
+    "commit_author_name": "totalwindupflightsystems",
+    "self_review": true,
+    "findings": [],
+    "summary": "The diff is bookkeeping-only (PERF-007 board row update plus a new .gitreins/tasks.yaml dispatch entry); all added/modified lines are internally consistent with the surrounding file conventions, and no product code is changed, so no evidenced defect is reportable.",
+    "review_state": {
+      "emitted": [],
+      "carried": []
+    }
+  },
+  "summary": "Stage tier1: PASS\n    \u2713 lint: scanners: nice=nice -n 10\n  \u2713 secrets: secrets: scanners=gitleaks+builtin cross-check\n  \u2713 tests: scanners: nice=nice -n 10\n\nStage tier2: PASS\n  COMPLETE\n  \u2713 In plugin/terminal_jail/interruptor/decider.py steady-state provenance rule-id reads are served from a stat-identity-keyed cache so a second Decider build with unchanged rule files performs no fresh YAML parse for provenance, and editing a rule file invalidates it. PROOF: new regression tests in plugin/test_interruptor_provenance_cache.py or plugin/test_interruptor.py demonstrate zero re-parse on second build and live invalidation after rule-file mutation, and the worktree venv pytest passes. FAILIF: a second identical Decider build still re-reads rule YAML solely for provenance, stale rule ids survive a rule-file edit, or verdict outputs change for the five baseline allow commands.: Cache is _RULE_IDS_CACHE (decider.py:607-663) keyed (str(path), st_dev, st_ino, st_mtime_ns, st_size), hits return list(cached) with no parse; called per file from _build_rule_layers (decider.py:228) which runs on every Decider build. Red-check I ran myself, one process per tree counting yaml.load/safe_load: stock base-tree (verified identical to git 5fbfaf65 decider.py via diff -q) construction2=2 yaml parses; merged tree construction2=1 (loader only, zero provenance parse). New regression tests exist in plugin/test_interruptor_provenance_cache.py: test_second_construction_skips_provenance_parse (parse seam counter==0), test_second_construction_adds_no_yaml_parses_beyond_loader (second_cost==after_first-1), test_modified_rule_file_invalidates_cache, test_added_rule_file_is_seen_by_new_decider, test_inode_replacement_with_preserved_mtime_invalidates. Ran .venv/bin/python -m pytest plugin/test_interruptor_provenance_cache.py plugin/test_interruptor.py -q => exit 0, '541 passed in 1.82s'. Live invalidation probe I ran on the merged tree: verdict v1 block evict-v1, in-place edit (same byte length, mtime_ns+1), verdict v2 block evict-v2 layer user \u2014 no stale ids. Five baseline allow commands ('echo hello','printf x','ls -la','cat /dev/null','echo $HOME') produced verdict_mismatches 0 over 1000 cross-tree pairs (see criterion 3).\n  \u2713 Full suite and lint green in the implementation tree. PROOF: .venv/bin/pytest -q passes with a clean TERMINAL_JAIL_* environment and .venv/bin/ruff check . plus .venv/bin/ruff format --check . exit 0 on the merged tree. FAILIF: any test failure/error, ruff violation, or formatting drift.: .venv/bin/ruff check . => exit 0 'All checks passed!'; .venv/bin/ruff format --check . => exit 0 '213 files already formatted'. Env scan `env | grep -i TERMINAL_JAIL` returned nothing (clean TERMINAL_JAIL_* env). Full suite: tier1 run on this tree exited 0 with '2343 passed, 15 skipped in 254.54s'; my own fresh detached rerun with TERMINAL_JAIL_ALLOW_COMMANDS/RULES/MODE unset finished with '2343 passed, 15 skipped in 418.29s (0:06:58)' (/tmp/eval-suite.log; the earlier foreground attempts only hit the 280s per-command bound under fleet loadavg ~20, they were never failures).\n  \u2713 Verdict equivalence and end-to-end measurement are recorded. PROOF: the paired harness reports output_mismatches 0 over 1000 pairs between stock base tree and fixed tree, and scripts/bench_bridge.py --n 30 --json output is recorded for the fixed tree with 20 KB one-shot and resident p50 stated. FAILIF: any paired verdict output differs, or no bench_bridge numbers exist for the fixed tree.: Paired harness artifacts exist in /home/kara/.hermes/cache/scratch/tj-fm-20261129-1605/ (perf007-base-r1/r2.json n=1000 from a base-tree whose decider.py is byte-identical to stock 5fbfaf65, perf007-fixed-r1/r2.json from the fixed worktree, perf007_compare.py index-by-index comparator); stored rounds both compare verdicts-equal True. I re-ran the harness fresh, merged tree vs stock base-tree: {\"verdict_mismatches\": 0, \"verdicts_compared\": 1000, base p50 4.262ms, fixed p50 2.252ms}. bench_bridge numbers recorded: bench-after.json artifact (20KB resident p50 6.14ms, one-shot 77.36ms) plus commit 76010989 message (20KB resident p50 7.59 -> 5.23ms, one-shot 67.25 -> 65.79ms); I ran scripts/bench_bridge.py --n 30 --json fresh on the merged tree: 20KB one-shot p50 65.54ms / resident p50 5.44ms, 'Cost guard OK: worst one-shot p50 66.3ms < 200ms ceiling', exit 0.\n  \u2713 Provenance id extraction matches what RuleLoader actually loads (leniency parity), so the provenance map never names a rule the loader does not hold: _parse_rule_ids_uncached (decider.py:668-702) mirrors rules.py _parse_file (rules.py:487-591): PyYAML with JSON fallback on parse failure, non-mapping -> [], non-list rules -> [], dict entries only. test_cache_preserves_loader_leniency pins missing/garbage/scalar/rules-not-a-list -> [] through the cache, hit and miss. PASS.\n  \u2713 The cached provenance seam is reachable from production entrypoints (bridge one-shot and resident), with no API change: intercept() constructs Decider per call (plugin/terminal_jail/interruptor/__init__.py:107); interruptor_bridge.py:214 calls intercept and interruptor_resident.py drives the same engine \u2014 my bench_bridge run exercised exactly this path end-to-end (exit 0, resident p50 5.44ms, cost guard OK). PASS.\n  \u2713 Cache is safe under mutation and the 1024-entry cap: hits hand out fresh copies, cap clear can only cause re-parses never staleness, missing files contribute [] like the uncached path: decider.py:647-654: OSError on stat -> [] (matches uncached open failure); hits return list(cached) (decider.py:648-649); cap clears wholesale (decider.py:662-663). test_cache_hit_returns_fresh_list_per_call asserts first is not second. PASS.\n  \u2713 Merged-tree full pytest run green outside the tier1 lane (independent confirmation): Detached rerun `env -u TERMINAL_JAIL_ALLOW_COMMANDS -u TERMINAL_JAIL_RULES_DIR -u TERMINAL_JAIL_MODE .venv/bin/python -m pytest -q` completed: '2343 passed, 15 skipped in 418.29s (0:06:58)', matching the tier1 lane (2343 passed, 15 skipped, exit_code 0). PASS.\nPERF-007 delivers a correct stat-identity-keyed provenance cache in decider.py with red-provable zero re-parse on second build, live invalidation (including inode replacement), byte-identical verdicts over 1000 cross-tree pairs, fresh bench_bridge numbers for the merged tree (20KB one-shot p50 65.54ms / resident p50 5.44ms), and a fully green 2343-test suite plus clean ruff check and format. [uncovered failure paths: failure mode 0 (A deliberate same-inode edit that restores BOTH st_mtime_ns and st_size (touch -r style write-back, no inode change) would keep serving the old rule ids, since the stat-identity key assumes such edits change mtime_ns+size or dev+ino): detected_by is empty \u2014 uncovered failure path]\n\nStage fix_verification: PASS\n  fix_verification: 0 finding(s) verified\n\nOverall: PASS \u2713",
+  "evaluated_at": "2026-11-29T17:26:44.388892",
+  "supersedes": null,
+  "superseded_by": null,
+  "evidence": {
+    "collected_at": "2026-11-29T17:26:44.434864+00:00",
+    "items": [
+      {
+        "name": "patch",
+        "label": "Landed commit patch",
+        "file": "commit.patch",
+        "bytes": 20965,
+        "truncated": false,
+        "source": "git show 76010989e2a0"
+      },
+      {
+        "name": "worktree",
+        "label": "Working-tree diff (graded)",
+        "file": "worktree.patch",
+        "bytes": 26606,
+        "truncated": false,
+        "source": "git diff HEAD (working tree)"
+      }
+    ],
+    "task_id": "PERF-007"
+  }
+}

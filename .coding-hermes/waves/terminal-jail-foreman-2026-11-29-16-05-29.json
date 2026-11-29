@@ -1,0 +1,23 @@
+{
+  "scheduler_tick_id": "terminal-jail-foreman-2026-11-29-16-05-29",
+  "composed_at": "2026-11-29T16:20:00Z",
+  "wave_budget": 7,
+  "workers": [
+    {
+      "task_id": "PERF-007",
+      "worktree": "/home/kara/worktrees/terminal-jail-PERF-007",
+      "branch": "wt/PERF-007",
+      "base": "origin/main",
+      "base_sha": "5fbfaf65",
+      "model": "glm-5.3-flash",
+      "provider": "opencode-go-2",
+      "brief": "/tmp/tj-perf007-brief-20261129-160529.md"
+    }
+  ],
+  "why_not_full_wave": "Only one non-deferred pending row on the board (PERF-007); the other 12 pending rows are PM-parked (deferred=true: owner-gated, off-repo-routed, or loadavg-gated PERF-004). Project rule caps dispatch at ONE worker per tick.",
+  "held_back": [
+    {"task_id": "PERF-004", "reason": "deferred=true; loadavg quiet-window (<8) paired-benchmark gate; separate parked row, not dispatchable this tick"},
+    {"task_id": "12 deferred rows (QA-TERMINAL-JAIL-11/34/35/27-R2/14-R2, RELEASE-TJ-015/025/027/028, TJ-DF-069, INT-CI-020-R2, INT-CI-026)", "reason": "PM-parked deferred=true with owner/routing deferrals (owner-gated or off-repo)"}
+  ],
+  "cos_plan_review": "none: single dispatchable row, board-row ACs are executable and pre-measured; no initiative card for terminal-jail (2026-11-23 precedent)"
+}

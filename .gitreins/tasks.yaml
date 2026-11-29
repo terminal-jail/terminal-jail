@@ -3132,3 +3132,27 @@ tasks:
   status: complete
   created_at: '2026-11-29T15:17:03.011776+00:00'
   completed_at: '2026-11-29T15:31:58.608851+00:00'
+- id: PERF-007
+  title: Decider provenance rule-file re-parse cache
+  criteria:
+  - 'In plugin/terminal_jail/interruptor/decider.py steady-state provenance rule-id
+    reads are served from a stat-identity-keyed cache so a second Decider build with
+    unchanged rule files performs no fresh YAML parse for provenance, and editing
+    a rule file invalidates it. PROOF: new regression tests in plugin/test_interruptor_provenance_cache.py
+    or plugin/test_interruptor.py demonstrate zero re-parse on second build and live
+    invalidation after rule-file mutation, and the worktree venv pytest passes. FAILIF:
+    a second identical Decider build still re-reads rule YAML solely for provenance,
+    stale rule ids survive a rule-file edit, or verdict outputs change for the five
+    baseline allow commands.'
+  - 'Full suite and lint green in the implementation tree. PROOF: .venv/bin/pytest
+    -q passes with a clean TERMINAL_JAIL_* environment and .venv/bin/ruff check .
+    plus .venv/bin/ruff format --check . exit 0 on the merged tree. FAILIF: any test
+    failure/error, ruff violation, or formatting drift.'
+  - 'Verdict equivalence and end-to-end measurement are recorded. PROOF: the paired
+    harness reports output_mismatches 0 over 1000 pairs between stock base tree and
+    fixed tree, and scripts/bench_bridge.py --n 30 --json output is recorded for the
+    fixed tree with 20 KB one-shot and resident p50 stated. FAILIF: any paired verdict
+    output differs, or no bench_bridge numbers exist for the fixed tree.'
+  status: complete
+  created_at: '2026-11-29T16:15:33.754809+00:00'
+  completed_at: '2026-11-29T17:40:14.816538+00:00'
