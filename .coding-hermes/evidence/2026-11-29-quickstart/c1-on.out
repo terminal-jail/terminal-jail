@@ -1,0 +1,3 @@
+{"ts":"2026-11-29T21:29:15.488584+00:00","event":"verdict","action":"allow","rule_id":"allow-cat-safe","layer":"yaml","reason":"","command_sha256":"2eb828f4343c99b7"}
+terminal-jail: proc_view=private (bwrap backend: fresh procfs via --proc /proc)
+cat: /run/user/1000/tj-canary: Permission denied

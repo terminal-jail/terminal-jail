@@ -1,0 +1,4 @@
+{"ts":"2026-11-29T21:41:38.042505+00:00","event":"verdict","action":"allow","rule_id":"allow-echo","layer":"yaml","reason":"","command_sha256":"c8c2b14e8f23f8a2"}
+terminal-jail: proc_view=private (bwrap backend: fresh procfs via --proc /proc)
+terminal-jail: WARNING: Landlock filesystem tier not applied (working directory or HOME unavailable); commands run unchanged without kernel filesystem enforcement — classify the host with scripts/landlock-capability-probe.py and verify the loader path and launch context; do not disable filesystem protection to suppress this warning
+loop-probe

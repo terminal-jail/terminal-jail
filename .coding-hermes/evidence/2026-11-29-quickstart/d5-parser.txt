@@ -1,0 +1,2 @@
+Benchmark 1: simple-echo
+Error: Command terminated with non-zero exit code 2 in the first warmup run. Use the '-i'/'--ignore-failure' option if you want to ignore this. Alternatively, use the '--show-output' option to debug what went wrong.

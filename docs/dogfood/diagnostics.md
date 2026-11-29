@@ -1293,3 +1293,56 @@ v1.3.3→HEAD clean, 24 evidence rows committed under
 .coding-hermes/evidence/qa-20261123T190946Z/; agent destroyed, 0 residue.
 bunker-mvp refused the launch on its own disk admission (97% > 94%); the other
 four bunker hosts were OFFLINE.
+
+## §28 — 2026-11-29: fresh-user quickstart at the PERF-006/007 head; the install leg's real blocker is the harness transport
+
+**What this run established (HEAD d1f02867, ticks' perf fixes landed the same day).** A fresh-user
+walkthrough on this host reproduced every documented contract that matters: checkout install rc=0
+(1.3.4, ceiling line "fs tier CAN engage and net (egress) tier CAN engage", ABI 8), PID-namespace
+inequality (4026531836 → 4026534436, `proc_view=private`, `NSpid 6`, `NoNewPrivs 1`), the 126 block
+with boxed provenance, identity scrub (`nobody nobody /nonexistent`), the bridge's exact documented
+allow/block transcripts, and the drift probe (`drift=0`, rc=0). The fs Landlock tier is genuinely
+enforced: the mode-600 canary at `/run/user/1000/tj-canary` is denied under the default tier and
+readable under `TERMINAL_JAIL_LANDLOCK=0`, on both the plain-allow path and the auto-sandbox (`make
+canary`) path; the net tier's opt-in denial is a kernel EACCES on connect(), not an interruptor verdict.
+
+**§28.1 — the knob name and the rig traps (for future probes).** Two probe errors burned arms this
+run and are rig, not product: (a) the fs-tier disable knob is `TERMINAL_JAIL_LANDLOCK` — the short
+`LANDLOCK=0` is silently ignored, so a "tier-off" arm keeps the tier on and reads as "denied both
+ways"; (b) `hyperfine <bin> echo x` treats each positional as a SEPARATE benchmark and measures the
+bare binary (usage banner, rc=2) — pass one quoted command string. Also deliberate, not a bug: a
+launch whose workdir is `$HOME` refuses to grant HOME wholesale as the workdir and prints the true
+"Landlock filesystem tier not applied (working directory or HOME unavailable)" warning while commands
+still run rc=0.
+
+**§28.2 — TJ-DF-080, the remedy-to-dead-end class (product).** The unpinned auto-sandbox refusal is
+correct and named (uv-venv `python3` not coverable, rc=2). Following its own remedy #1
+(`TERMINAL_JAIL_PYTHON=/usr/bin/python3`) passes the preflight and then dies RAW:
+`/usr/bin/python3: can't open file '<install>/landlock-loader.py': [Errno 13] Permission denied`,
+rc=2, no `terminal-jail:` line. `TERMINAL_JAIL_LANDLOCK=0` runs rc=0 — the tier is the denier. The
+loader-readability check (`standalone/terminal-jail:1338`, `landlock.py:1238`) only sees the
+UNRESTRICTED engine context; the attached domain's allowlist denies the loader's own in-namespace
+re-attach when the install root (here `~/.hermes/cache/scratch/...`) is outside the grant set —
+`~/.hermes` is deliberately not granted (`landlock.py:836-840`), and `/tmp` installs never showed it
+because temp dirs ARE granted. Same contract class as TJ-DF-077 (a documented remedy leading into a
+raw crash), one stage later: there the payload interpreter, here the tier's own loader.
+
+**§28.3 — TJ-DF-079, the fresh-machine leg's real blocker (harness).** The mandatory install leg was
+exercised end-to-end twice (2026-11-26 and this tick) and both died identically:
+`bunker-qa.sh: line 979: /usr/bin/timeout: Argument list too long` at repo-sync, then
+TEARDOWN-GONE. Hosts are healthy (las-02 :10001 = 404, las-03 :10001 = 400, bunker-mvp spawned agent
+c24df780 and the harness destroyed it). Root cause is a one-line transport shape: `sync_repo`
+base64s the tracked-but-ignored path list and splices it TWICE into the remote script string, so the
+ssh argv word is 2×71,420 = 142,865 chars against the kernel's 131,072 per-argument ceiling — E2BIG.
+Measured: 53,564 raw list bytes (1,050 of 1,056 entries = `.gitreins/history`, growing with every
+judge run), threshold 49,152 raw; a single 71,420-char copy executes fine, the doubled copy
+reproduces the exact error rc=126. The harness already adopted the fix pattern for its run script
+(stdin, not argv, `:5626-5636`); the sync list simply never got it. Until then, every fresh-machine
+leg for this repo — dogfood and QA alike — fails before the first install cell, and TJ-DF-069's
+"bunkerd unreachable" framing is superseded by this measured, host-independent blocker.
+
+**§28.4 — perf.** Nothing user-noticeable: warm one-shot 243-319 ms at loadavg ~15 (the recorded
+tier-on floor — 352 ms at loadavg 48 on 2026-11-23), cold 0.32-0.40 s, startup floor 0.03 s,
+resident bridge p50 4.3-5.9 ms (at or below the PERF-006 figure). No PERF row; the numbers live in
+`docs/dogfood/2026-11-29-quickstart-and-install-transport.md` and the perf table in the dogfood log.
+

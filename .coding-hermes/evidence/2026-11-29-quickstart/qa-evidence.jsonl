@@ -1,0 +1,2 @@
+{"project":"terminal-jail","cell":"target-binding","status":"OK","detail":"target=<unset> runner=<unset> repo=terminal-jail identity_source=origin-remote remote=git@github.com:terminal-jail/terminal-jail.git head=d1f02867b0175635daf112605a0b0646bb0a1acd evidence_project=terminal-jail","ts":"2026-11-29T21:43:25Z"}
+{"cell":"run_battery","status":"FAIL","detail":"repo sync failed in launch phase (server=bunker-mvp agent=c24df780): /home/kara/.hermes/scripts/bunker-qa.sh: line 979: /usr/bin/timeout: Argument list too long","ts":"2026-11-29T21:43:57Z"}

@@ -869,8 +869,9 @@ know which layer decided. A same-ID user file does override a builtin.
   prints fs-isolation `DEGRADED` with the sysctl remedy; the auto-sandbox uses the
   mapping-less prefix. Honest classification, not a regression (diagnostics 26.5).
 - **A set TERMINAL_JAIL_PYTHON pin does NOT cover the payload's own interpreter on the
-  modify path (TJ-DF-077, OPEN)**: the preflight validates the pin, but the payload's
-  argv[0] still resolves via PATH inside the sandbox. If that interpreter is outside
+  modify path (TJ-DF-077, FIXED 3278b392 — the shape below is historical)**: the
+  preflight validated the pin only, but the payload's
+  argv[0] still resolved via PATH inside the sandbox. If that interpreter was outside
   the fs tier's grant set (harness/uv venv python3 under a 0700 tree), the payload
   starts and dies with a raw `Fatal Python error: Failed to import encodings module`,
   rc=1, NO named verdict — and the TJ-REVIEW-077 remedy text is what leads you there.
@@ -878,3 +879,32 @@ know which layer decided. A same-ID user file does override a builtin.
   coverable (`env PATH=/usr/bin:/bin terminal-jail python3 payload.py`), or drop the
   tier (`TERMINAL_JAIL_LANDLOCK=0`). Diagnose by printing `sys.executable` from the
   payload (evidence: .coding-hermes/evidence/2026-11-23-pin-preflight/ARMS.md).
+
+### Run 28 — 2026-11-29 (HEAD d1f02867; PERF-006/007 landed the same day)
+
+Verified live from a fresh scratch-HOME install (1.3.4): install rc=0 + ceiling line; jail PID inode
+differs from host with `proc_view=private`; `rm -rf /` → 126 with boxed provenance; `--user` scrubs
+identity; bridge allow/block transcripts exact; `scripts/rules-drift-probe.py` → `drift=0`.
+
+- **The fs-tier disable knob is `TERMINAL_JAIL_LANDLOCK`, not `LANDLOCK`.** `LANDLOCK=0` is silently
+  ignored — a "tier-off" control arm then still runs tiered and reads as "denied both ways". One
+  probe error produced exactly that false alarm this run.
+- **Running from `cwd == $HOME` declines the workdir grant and prints the TRUE warning** `Landlock
+  filesystem tier not applied (working directory or HOME unavailable)` — rc stays 0. Not the
+  TJ-DF-072 false-warning shape; run from a workdir for tiered launches.
+- **TJ-DF-080 (OPEN, new): after the refusal's own remedy #1** (`TERMINAL_JAIL_PYTHON=/usr/bin/python3`)
+  the auto-sandbox tail can die RAW: `/usr/bin/python3: can't open file
+  '<install>/landlock-loader.py': [Errno 13] Permission denied`, rc=2, NO named verdict — when the
+  install root sits outside the fs-tier grant set (e.g. a scratch HOME under `~/.hermes`, which the
+  tier deliberately does not grant; `/tmp` installs work because temp dirs are granted).
+  `TERMINAL_JAIL_LANDLOCK=0` runs rc=0. Workaround until fixed: install under `/tmp` (or any granted
+  root) when you intend to use the modify path tiered.
+- **TJ-DF-079 (OPEN, harness): the fresh-machine install leg cannot run.** `bunker-qa.sh launch` dies
+  at repo sync with `line 979: /usr/bin/timeout: Argument list too long` (twice: 2026-11-26 and
+  2026-11-29) because the tracked-but-ignored re-add list is base64'd TWICE into one ssh argv word
+  (>131,072 chars). Hosts are healthy; do not re-launch expecting a different result until it lands.
+  The list is 1,050-of-1,056 `.gitreins/history` paths and grows with every judge run — trimming the
+  tracked set (`git rm -r --cached .gitreins/history` + gitignore) also unblocks it.
+- **Timing reference (loadavg ~15/16c):** warm one-shot CLI verdict 243-319 ms (tier on, workdir cwd),
+  cold 0.32-0.40 s, `--version` floor 0.03 s, resident bridge p50 4.3-5.9 ms. Numbers live in
+  `docs/dogfood/2026-11-29-quickstart-and-install-transport.md`; nothing user-noticeable.

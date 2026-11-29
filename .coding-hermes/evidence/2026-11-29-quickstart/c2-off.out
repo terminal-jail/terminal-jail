@@ -1,0 +1,3 @@
+{"ts":"2026-11-29T21:29:16.157045+00:00","event":"verdict","action":"modify","rule_id":"auto-make","layer":"yaml","reason":"Command modified by auto-sandbox","command_sha256":"85f8dc6a11359d36"}
+[terminal-jail] Modified: 'make' 'canary'... → sandboxed
+SECRET-CANARY
