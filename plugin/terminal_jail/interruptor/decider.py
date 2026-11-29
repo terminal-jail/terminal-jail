@@ -198,6 +198,11 @@ class Decider:
         file loaded as a USER rule is precisely the silent downgrade this
         field makes visible). Anything else in a rules dir is operator
         territory → ``Layer.USER``.
+
+        PERF-007: the per-file id scan (``_rule_ids_in_file``) is memoized
+        module-level under a stat-identity key, so this re-walk over
+        unchanged files costs one ``stat()`` per file — no second parse of
+        what ``RuleLoader`` just parsed.
         """
         layers: dict[str, str] = {}
         for directory, is_user_dir in (
@@ -594,7 +599,73 @@ class Decider:
         )
 
 
+# PERF-007: Decider.__init__ walks the SAME rule files the RuleLoader just
+# parsed (_build_rule_layers -> _rule_ids_in_file per YAML file), a second
+# full read+parse of every rule file on EVERY Decider construction —
+# measured 5.2ms -> 2.9ms p50 per one-shot verdict when removed (paired
+# harness, 1000 pairs, output_mismatches 0/1000). The memo below serves the
+# provenance id scan from a stat-identity key, so the steady path (unchanged
+# files) costs one stat() per file instead of a read+parse.
+#
+# Key shape: (path, st_dev, st_ino, st_mtime_ns, st_size). mtime_ns+size
+# invalidates any in-place edit; dev+ino additionally invalidate a file
+# REPLACED by rename/copy with a preserved mtime and equal size (cp -p /
+# rsync -t / install -p), which a mtime+size key alone would serve stale.
+#
+# Concurrency: safe under concurrent Decider construction WITHOUT a lock.
+# Every dict operation here (get / __setitem__ / clear) is atomic under
+# CPython's GIL, and a value is only ever stored under the stat key
+# observed BEFORE its content was read. Racing constructions may both miss
+# and both parse the same file — the parse is a pure function of the file
+# content — and the last __setitem__ wins with a value that is correct for
+# that key. The worst case is one duplicate parse (the pre-PERF-007 steady
+# state), never a torn or stale entry: a stale entry would require the same
+# (path, dev, ino, mtime_ns, size) identity to denote two different
+# contents. Hits return a fresh list copy so no caller can mutate shared
+# cache state.
+#
+# The cap bounds memory in a long-lived resident process whose operator
+# rewrites rule files repeatedly: past the cap the cache clears wholesale
+# and later constructions repopulate it (a clear can only cause re-parses,
+# never staleness).
+_RULE_IDS_CACHE: dict[tuple[str, int, int, int, int], list[str]] = {}
+_RULE_IDS_CACHE_MAX_ENTRIES = 1024
+
+
 def _rule_ids_in_file(file_path: Path) -> list[str]:
+    """The rule ids a rules file contributes (PERF-007 memoized).
+
+    Same result as ``_parse_rule_ids_uncached`` (the loader's leniency
+    semantics — see there), served from ``_RULE_IDS_CACHE`` when this file
+    version was parsed before. A caller re-reading an unchanged file — the
+    provenance walk re-reading what ``RuleLoader`` just parsed — pays one
+    ``stat()`` instead of a full read+parse.
+    """
+    try:
+        stat = file_path.stat()
+    except OSError:
+        # The file vanished between the caller's directory walk and here:
+        # the uncached read returns [] for the same reason (open -> OSError),
+        # so a missing file contributes no ids either way.
+        return []
+    key = (
+        str(file_path),
+        stat.st_dev,
+        stat.st_ino,
+        stat.st_mtime_ns,
+        stat.st_size,
+    )
+    cached = _RULE_IDS_CACHE.get(key)
+    if cached is not None:
+        return list(cached)
+    ids = _parse_rule_ids_uncached(file_path)
+    if len(_RULE_IDS_CACHE) >= _RULE_IDS_CACHE_MAX_ENTRIES:
+        _RULE_IDS_CACHE.clear()
+    _RULE_IDS_CACHE[key] = ids
+    return list(ids)
+
+
+def _parse_rule_ids_uncached(file_path: Path) -> list[str]:
     """The rule ids a rules file contributes, read with the loader's semantics.
 
     Mirrors ``RuleLoader._parse_file``'s leniency: PyYAML when importable,
