@@ -108,6 +108,39 @@ _SENSITIVE_PATHS = re.compile(
     r"|/boot/|/proc/|/sys/"
 )
 
+# =============================================================================
+# Single-segment fast path (PERF-006)
+#
+# parse_command() routed EVERY input through _tokenize() -> _split_parts(), a
+# per-character scan that profiling showed dominating parse latency for large
+# single-segment commands (92.7% of py-spy samples on a 20,480-byte safe
+# command). For inputs the guard below admits, the shipped chain provably
+# reduces to "split on space/tab, classify each word, join with single
+# spaces", which str.split() + a word loop produce at C speed.
+#
+# The guard must exclude every character where the two paths could disagree,
+# so the fast path is taken only when it is byte-equivalent:
+#   - operators and quotes ``| ; & < > " '``: segment separators, operator
+#     tokens, and quote runs on the shipped path;
+#   - ``$`` and backtick: substitution/expansion syntax stays on the shipped
+#     path by policy (PERF-006 acceptance) even though their parser output
+#     would be identical;
+#   - LF and CR: the shipped scanner treats them as ordinary word characters,
+#     so str.split() would split words the shipped parser keeps intact;
+#   - every str.split() separator except space and tab (``\v``, ``\f``,
+#     U+001C..U+001F, U+0085, NBSP, and the remaining Unicode spaces):
+#     _split_parts breaks words ONLY on space and tab, so these ride INSIDE
+#     tokens on the shipped path.
+# Anything not excluded parses identically on both paths, because with no
+# operator/quote character able to occur the shipped word loop degenerates to
+# "maximal runs of characters other than space and tab" — exactly str.split()
+# over an input whose only separators are space and tab.
+# =============================================================================
+_FAST_PATH_EXCLUDE_RE = re.compile(
+    r"[|;&<>\"'$`\n\r\v\f\x1c-\x1f\x85\xa0\u1680\u2000-\u200a\u2028\u2029"
+    r"\u202f\u205f\u3000]"
+)
+
 
 def _split_operators(cmd: str) -> list[str]:
     """Split a command string into raw tokens at operator boundaries.
@@ -275,8 +308,43 @@ def _reconstruct_text(tokens: list[Token]) -> str:
     return " ".join(t.value for t in tokens)
 
 
+def _parse_simple_segment_fast(stripped: str) -> list[Segment]:
+    """Tokenize a guard-admitted single-segment command with ``str.split()``.
+
+    Byte-equivalent to the shipped ``_tokenize()`` -> ``_group_by_operator()``
+    -> ``_reconstruct_text()`` chain for guard-admitted input: the words are
+    the same parts (the scanner breaks words only on space/tab, and the guard
+    excluded every other character that could matter), the WORD/ASSIGNMENT
+    classification is the same regex, token ``pos`` accumulates part lengths
+    exactly as ``_tokenize`` does, and the single group reconstructs to
+    ``" ".join(words)``. Must stay in lockstep with those primitives; pinned
+    by plugin/test_perf006_parser_fast_path.py.
+    """
+    words = stripped.split()
+    tokens: list[Token] = []
+    pos = 0
+    for word in words:
+        token_type = TokenType.ASSIGNMENT if _ASSIGNMENT.match(word) else TokenType.WORD
+        tokens.append(Token(type=token_type, value=word, pos=pos))
+        pos += len(word)
+    return [
+        Segment(
+            type=SegmentType.SIMPLE,
+            tokens=tokens,
+            raw=" ".join(words),
+            pos=tokens[0].pos if tokens else 0,
+        )
+    ]
+
+
 def parse_command(command: str) -> list[Segment]:
     """Parse a shell command into a list of Segments.
+
+    Commands containing no shell operator, quote, ``$``/backtick substitution
+    syntax, newline, or non-space/tab separator take a fast path that skips
+    the per-character scanner (see ``_FAST_PATH_EXCLUDE_RE``); the produced
+    Segments are byte-identical to the shipped chain. Everything else keeps
+    the shipped tokenize/group path.
 
     Args:
         command: The raw shell command string.
@@ -289,7 +357,11 @@ def parse_command(command: str) -> list[Segment]:
         return []
 
     try:
-        tokens = _tokenize(command.strip())
+        stripped = command.strip()
+        if _FAST_PATH_EXCLUDE_RE.search(command) is None:
+            return _parse_simple_segment_fast(stripped)
+
+        tokens = _tokenize(stripped)
         if not tokens:
             return []
 
