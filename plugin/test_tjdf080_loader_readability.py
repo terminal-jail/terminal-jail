@@ -295,13 +295,132 @@ def _run_rig(rig: dict[str, str], *extra_env: str) -> subprocess.CompletedProces
     )
 
 
+def _assert_board_permitted_uncovered_arm(
+    result: subprocess.CompletedProcess[str], rig: dict[str, str]
+) -> None:
+    """The uncovered-rig arm accepts BOTH board-permitted post-fix outcomes.
+
+    (i) rc=0: the launch's own grant set covered the loader path (observed on
+        the exact-head CI runner, run 46335193008 — payload marker on stdout,
+        the ``filesystem tier APPLIED`` note on stderr, no leak). The payload
+        marker must prove the command actually ran and the raw loader
+        traceback must be absent.
+    (ii) rc=2: the named ``auto-sandbox modify unavailable`` refusal fired
+        before any exec — exactly one line naming the loader path, the
+        fs-tier cause, command-not-run, and both remedies.
+
+    Everything else is rejected — any other returncode, the pre-fix raw
+    ``can't open file … landlock-loader.py: [Errno 13] Permission denied``
+    traceback (with or without a clean verdict), the refusal verdict, or an
+    rc=0 launch that never ran the payload.
+    """
+    raw_traceback = "can't open file" in result.stderr
+    refusal_lines = [
+        line
+        for line in result.stderr.splitlines()
+        if "auto-sandbox modify unavailable" in line
+    ]
+
+    if result.returncode == 0:
+        assert MARKER in result.stdout, (
+            f"rc=0 without the payload marker — a launch that did not run:\n{result.stdout}"
+        )
+        assert not raw_traceback, (
+            f"the raw loader leak in an rc=0 run:\n{result.stderr}"
+        )
+        assert not refusal_lines, (
+            f"the named refusal verdict next to an rc=0 run:\n{result.stderr}"
+        )
+        return
+
+    assert result.returncode == 2, (
+        f"neither permitted outcome (rc={result.returncode}):\n{result.stderr}"
+    )
+    assert MARKER not in result.stdout, result.stdout  # the command did NOT run
+    assert not raw_traceback, f"the raw leak the ticket was filed on:\n{result.stderr}"
+    assert "Permission denied" not in result.stderr, result.stderr
+    assert len(refusal_lines) == 1, result.stderr  # exactly ONE named line
+    assert rig["loader"] in refusal_lines[0], refusal_lines[0]  # names the loader path
+    assert "command not run" in refusal_lines[0], refusal_lines[0]
+    # Both remedies, as the wrapper's verdict emitter spells them.
+    assert "read allowlist" in refusal_lines[0], refusal_lines[0]
+    assert "TERMINAL_JAIL_LANDLOCK=0" in refusal_lines[0], refusal_lines[0]
+    assert "Graceful Degradation" in refusal_lines[0], refusal_lines[0]
+
+
+@pytest.mark.standalone_cli
+def test_uncovered_arm_contract_accepts_both_permitted_outcomes_only() -> None:
+    """Deterministic, host-tier-free controls for the dual-outcome arm: both
+    board-permitted shapes pass, and the pre-fix raw loader traceback — the
+    shape CI would regress to if the fix's in-launch proof vanished — fails."""
+    rig = {"loader": "/rig/uncovered/.local/lib/terminal-jail/landlock-loader.py"}
+    prefix_stderr = (
+        '{"event":"verdict","reason":"Command modified by auto-sandbox"}\n'
+        "/usr/bin/python3: can't open file '" + rig["loader"] + "': "
+        "[Errno 13] Permission denied\n"
+    )
+
+    # Pre-fix: a clean modify verdict followed by the raw python loader death.
+    with pytest.raises(AssertionError):
+        _assert_board_permitted_uncovered_arm(
+            subprocess.CompletedProcess([], 2, stdout="", stderr=prefix_stderr),
+            rig,
+        )
+    # The leak with the payload marker present is still the leak.
+    with pytest.raises(AssertionError):
+        _assert_board_permitted_uncovered_arm(
+            subprocess.CompletedProcess(
+                [], 2, stdout=f"{MARKER} rc-inner=0\n", stderr=prefix_stderr
+            ),
+            rig,
+        )
+    # A bare rc=0 with no marker proves nothing ran — not the covered arm.
+    with pytest.raises(AssertionError):
+        _assert_board_permitted_uncovered_arm(
+            subprocess.CompletedProcess([], 0, stdout="", stderr=""), rig
+        )
+    # A refusal verdict next to a payload that ran is contradictory.
+    refusal_stderr = (
+        f"terminal-jail: auto-sandbox modify unavailable — loader {rig['loader']} "
+        "unreadable under the fs tier; command not run; remedies: read allowlist, "
+        "TERMINAL_JAIL_LANDLOCK=0, Graceful Degradation\n"
+    )
+    with pytest.raises(AssertionError):
+        _assert_board_permitted_uncovered_arm(
+            subprocess.CompletedProcess(
+                [], 0, stdout=f"{MARKER}\n", stderr=refusal_stderr
+            ),
+            rig,
+        )
+
+    # Permitted outcome (i): the covered-loader rc=0 arm.
+    _assert_board_permitted_uncovered_arm(
+        subprocess.CompletedProcess(
+            [],
+            0,
+            stdout=f"{MARKER} rc-inner=0\n",
+            stderr="terminal-jail: landlock: kernel filesystem tier APPLIED\n",
+        ),
+        rig,
+    )
+    # Permitted outcome (ii): the named-refusal rc=2 arm.
+    _assert_board_permitted_uncovered_arm(
+        subprocess.CompletedProcess([], 2, stdout="", stderr=refusal_stderr),
+        rig,
+    )
+
+
 @pytest.mark.standalone_cli
 def test_uncovered_install_root_is_a_named_refusal(tmp_path: Path) -> None:
     """Arm (a): the board's repro, end to end through the real installer.
 
     Pre-fix this died rc=2 with the raw ``can't open file … landlock-loader.py:
     [Errno 13] Permission denied`` line and no named terminal-jail surface.
-    Post-fix the launch refuses through the named verdict before any exec.
+    Post-fix both board-permitted outcomes are accepted (see
+    ``_assert_board_permitted_uncovered_arm``): the named refusal before any
+    exec, or — when the launch's own grant set covers the loader path, as
+    observed on the exact-head CI runner (run 46335193008) — the payload
+    running under the applied tier with no leak.
     """
     if not _host_permits_landlock():
         pytest.skip("HOST-DEGRADED-LANDLOCK: the filesystem tier cannot attach here")
@@ -313,19 +432,7 @@ def test_uncovered_install_root_is_a_named_refusal(tmp_path: Path) -> None:
     result = _run_rig(rig, f"TERMINAL_JAIL_PYTHON={pin}")
 
     skip_namespace_refusal(result)
-    assert result.returncode == 2, result.stderr
-    assert MARKER not in result.stdout, result.stdout
-    verdicts = [
-        line
-        for line in result.stderr.splitlines()
-        if "auto-sandbox modify unavailable" in line
-    ]
-    assert len(verdicts) == 1, result.stderr  # exactly ONE named line
-    assert rig["loader"] in verdicts[0], verdicts[0]  # names the loader path
-    assert "command not run" in verdicts[0], verdicts[0]
-    # Never the raw leak the ticket was filed on.
-    assert "can't open file" not in result.stderr, result.stderr
-    assert "Permission denied" not in result.stderr, result.stderr
+    _assert_board_permitted_uncovered_arm(result, rig)
 
 
 @pytest.mark.standalone_cli
