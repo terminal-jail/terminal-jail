@@ -800,3 +800,11 @@
 {"from":"tests/test_docs_tag_pins.py","to":"pkg:pathlib","rel":"tested_by","provenance":"ast_exact","confidence":1.0}
 {"from":"tests/test_docs_tag_pins.py","to":"pkg:re","rel":"imports","provenance":"ast_exact","confidence":1.0}
 {"from":"tests/test_docs_tag_pins.py","to":"pkg:re","rel":"tested_by","provenance":"ast_exact","confidence":1.0}
+{"from":"plugin/test_tjdf080_loader_readability.py","to":"pkg:json","rel":"imports","provenance":"ast_exact","confidence":1.0}
+{"from":"plugin/test_tjdf080_loader_readability.py","to":"pkg:os","rel":"imports","provenance":"ast_exact","confidence":1.0}
+{"from":"plugin/test_tjdf080_loader_readability.py","to":"pkg:stat","rel":"imports","provenance":"ast_exact","confidence":1.0}
+{"from":"plugin/test_tjdf080_loader_readability.py","to":"pkg:subprocess","rel":"imports","provenance":"ast_exact","confidence":1.0}
+{"from":"plugin/test_tjdf080_loader_readability.py","to":"pkg:sys","rel":"imports","provenance":"ast_exact","confidence":1.0}
+{"from":"plugin/test_tjdf080_loader_readability.py","to":"pkg:pathlib","rel":"imports","provenance":"ast_exact","confidence":1.0}
+{"from":"plugin/test_tjdf080_loader_readability.py","to":"pkg:pytest","rel":"imports","provenance":"ast_exact","confidence":1.0}
+{"from":"plugin/test_tjdf080_loader_readability.py","to":"pkg:refusal_test_support","rel":"imports","provenance":"ast_exact","confidence":1.0}
