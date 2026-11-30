@@ -1393,12 +1393,13 @@ _tj_fs_degrade() {
 # resulting interpreter starts inside the domain this launch installs. A proof
 # that fails is a named `auto-sandbox modify unavailable` verdict — never an
 # exec into EACCES.
-_tj_modify_tier_head() {
-    # Echo the interpreter token the rewrite's payload starts with when the
-    # engine spliced its fs-tier tail there (`<interp> <landlock-loader.py>
-    # -- …`); echo nothing when the payload starts with the command itself, or
-    # when the head is not a bare token (then nothing is pinned or proven —
-    # the launch keeps its historical behavior).
+_tj_modify_tier_tail() {
+    # The ONE parse of the rewrite's payload (TJ-DF-080): echo TWO lines —
+    # the head interpreter token and the engine-spliced loader path (the
+    # payload's second token, validated by the same shape guard) — and echo
+    # nothing when the payload does not carry the tier's tail. The head pin
+    # and the loader-readability proof must never disagree about the shape,
+    # so both consume this parser instead of keeping parallel parses.
     local payload second head
     case "${1-}" in
         *" bash -c "*) payload="${1#*" bash -c "}" ;;
@@ -1413,9 +1414,32 @@ _tj_modify_tier_head() {
             case "$head" in
                 "" | *[\'\"[:space:]]*) return 0 ;;
             esac
-            printf '%s' "$head"
+            printf '%s\n%s\n' "$head" "$second"
             ;;
     esac
+}
+
+_tj_modify_tier_head() {
+    # Echo the interpreter token the rewrite's payload starts with when the
+    # engine spliced its fs-tier tail there (`<interp> <landlock-loader.py>
+    # -- …`); echo nothing when the payload starts with the command itself, or
+    # when the head is not a bare token (then nothing is pinned or proven —
+    # the launch keeps its historical behavior).
+    local fields
+    fields=$(_tj_modify_tier_tail "${1-}") || return 0
+    [ -n "$fields" ] || return 0
+    printf '%s' "${fields%%$'\n'*}"
+}
+
+_tj_modify_tier_loader() {
+    # Echo the LOADER path the engine spliced into the rewrite's payload (the
+    # second token): the file the payload's head interpreter OPENS inside the
+    # tier's domain once the launch is running — the read TJ-DF-080 left
+    # unproven.
+    local fields
+    fields=$(_tj_modify_tier_tail "${1-}") || return 0
+    [ -n "$fields" ] || return 0
+    printf '%s' "${fields#*$'\n'}"
 }
 
 _tj_modify_tier_head_startable() {
@@ -1441,6 +1465,27 @@ _tj_modify_tier_head_startable() {
         # fail to load its stdlib even when the resolved binary can execute.
         exec "$1" -c "pass"
     ' terminal-jail "$head" >/dev/null 2>&1
+}
+
+_tj_modify_tier_loader_readable() {
+    # $1 = the loader path the payload's head opens (the engine-spliced
+    # tail). Prove that OPEN inside the exact launch (TJ-DF-080): the
+    # wrapper's own loader applies the domain — the same attach the launch
+    # uses — then execs the rewrite's namespace prefix, and a bash inside
+    # BOTH opens the file. The engine preflights its loader only in its own
+    # UNRESTRICTED context (landlock.py `_loader_readable_by_launch`), and
+    # the wrapper's `test -r` probe cannot see a Landlock denial (it runs
+    # before any domain exists) — open(2) is the honest probe. TJ-DF-080's
+    # raw `can't open file … landlock-loader.py: Permission denied` leak was
+    # exactly this unproven read: an install root outside the tier's grant
+    # set (e.g. a scratch HOME under the ~/.hermes credential surface). When
+    # the domain itself cannot be installed, the loader runs its payload
+    # unchanged and the open happens domain-less — the same launch the real
+    # one would take, so a green proof stays honest there too.
+    local loader="${1-}"
+    TERMINAL_JAIL_TJDF080_PROBE_LOADER="$loader" \
+        "$_TJ_BRIDGE_PY" "$LANDLOCK_LOADER" -- unshare ${_tj_prefix_flags:-} \
+        bash -c ': < "$TERMINAL_JAIL_TJDF080_PROBE_LOADER"' >/dev/null 2>&1
 }
 
 _tj_modify_tier_head_prepare() {
@@ -1469,6 +1514,20 @@ _tj_modify_tier_head_prepare() {
     if ! _tj_modify_tier_head_startable "$head"; then
         resolved=$(command -v "$head" 2>/dev/null) || resolved="not resolvable on PATH"
         echo "terminal-jail: auto-sandbox modify unavailable (the rewrite's payload starts with the interpreter '${head}' (${resolved}), which the filesystem tier's Landlock domain cannot execute for '${MODIFIED_COMMAND}'; command not run — the tier's read allowlist denies that interpreter, so point TERMINAL_JAIL_PYTHON at an interpreter that lives under a prefix the filesystem tier's grant set covers (an absolute path alone is not the criterion: on Ubuntu 24.x-class hosts /usr/bin/python3 may dereference to a HOME-baked uv toolchain the grant set does not cover) or set TERMINAL_JAIL_LANDLOCK=0 to run without kernel filesystem enforcement; see README \"Graceful Degradation\")" >&2
+        exit 2
+    fi
+    # TJ-DF-080: a startable head is not enough — it must also OPEN the
+    # tier's loader inside the launch that would run it. The engine splices
+    # the loader path into the payload and preflights it only in its own
+    # UNRESTRICTED context, so an install root outside the tier's grant set
+    # died AFTER a clean verdict with the raw `can't open file …
+    # landlock-loader.py: Permission denied` line and no named terminal-jail
+    # surface. Prove the read; a proof that fails is the named verdict below,
+    # never that exec.
+    local loader
+    loader=$(_tj_modify_tier_loader "$CMD_STR")
+    if [ -n "$loader" ] && ! _tj_modify_tier_loader_readable "$loader"; then
+        echo "terminal-jail: auto-sandbox modify unavailable (the rewrite's payload cannot read the filesystem tier's loader '${loader}' inside the launch that would run it for '${MODIFIED_COMMAND}'; command not run — the tier's read allowlist does not cover that loader's install root, so reinstall terminal-jail under a prefix the grant set covers (the default ~/.local layout; a credential surface such as ~/.hermes is never granted) or set TERMINAL_JAIL_LANDLOCK=0 to run without kernel filesystem enforcement; see README \"Graceful Degradation\")" >&2
         exit 2
     fi
     # The pin only replaces the loader, not the command supplied by the user.
@@ -1762,6 +1821,22 @@ elif [ "$MODIFIED" -eq 1 ]; then
             # helpers above). No-op when the engine spliced no tier tail.
             _tj_modify_tier_head_prepare
             TERMINAL_JAIL_LANDLOCK_PAYLOAD="$CMD_STR" exec bash -c 'exec "$@"' terminal-jail "$_TJ_BRIDGE_PY" "$LANDLOCK_LOADER" -- bash -c 'eval "$TERMINAL_JAIL_LANDLOCK_PAYLOAD"'
+        else
+            # TJ-DF-080: the tier attach is skipped (the wrapper's loader is
+            # unreadable in this namespace context), but the rewrite may
+            # still carry the ENGINE's own tier tail — its loader read
+            # happens in exactly this context and would die the same raw
+            # `can't open file` death. When the tail's loader IS the file
+            # this probe just proved unreadable, refuse named instead of
+            # exec'ing a launch whose payload cannot start. A different
+            # loader file keeps the historical run-unchanged behavior (this
+            # probe proves nothing about that file).
+            _tj_tail_loader=$(_tj_modify_tier_loader "$CMD_STR")
+            if [ -n "$_tj_tail_loader" ] && [ "$_tj_tail_loader" -ef "$LANDLOCK_LOADER" ]; then
+                echo "terminal-jail: auto-sandbox modify unavailable (the rewrite's payload cannot read the filesystem tier's loader '${_tj_tail_loader}' in the namespace context the rewrite runs it in for '${MODIFIED_COMMAND}'; command not run — the launch preflight proved that read fails under the rewrite's own prefix, so reinstall terminal-jail under a prefix the payload uid and the tier's grant set both cover, or set TERMINAL_JAIL_LANDLOCK=0 to run without kernel filesystem enforcement; see README \"Graceful Degradation\")" >&2
+                exit 2
+            fi
+            unset -v _tj_tail_loader
         fi
     fi
     exec bash -c "$CMD_STR"

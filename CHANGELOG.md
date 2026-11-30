@@ -24,6 +24,25 @@ its version-prep commit (2026-10-08) and was not reopened at the cut._
 
 ### Fixed
 
+- **The modify path proves the filesystem tier's own loader read in-launch
+  (`TJ-DF-080`):** an install root outside the tier's grant set (a scratch-HOME
+  install under `~/.hermes`, a credential surface the allowlist never grants)
+  preflighted clean — the engine checks its loader only in its own unrestricted
+  context, the wrapper's `test -r` probe runs before any domain exists, and the
+  TJ-REVIEW-074 head proof only executes the interpreter (`-c pass` reads no
+  script file) — so the launch applied the domain and died INSIDE it at the
+  payload's first open: `/usr/bin/python3: can't open file
+  '<install>/landlock-loader.py': [Errno 13] Permission denied`, rc=2 after a
+  clean `Command modified by auto-sandbox` verdict and no named terminal-jail
+  surface. The wrapper now proves that open inside the exact launch (its own
+  loader applies the domain, the rewrite's prefix creates the namespace, a
+  shell inside both opens the file) and refuses through the named
+  `auto-sandbox modify unavailable` verdict — the loader path, the fs-tier
+  cause, command not run, and the remedies — when it fails; the sibling class
+  (the tier attach skipped because the loader is unreadable in the namespace
+  context while the rewrite still carries the engine's tail) refuses named
+  instead of exec'ing a launch whose payload cannot start. Covered install
+  roots (the default `~/.local` layout) are proven green and run unchanged.
 - **A broken `TERMINAL_JAIL_PYTHON` pin refuses with `interpreter-unavailable`,
   not `interruptor-bridge-unavailable` (`TJ-DF-073`):** the wrapper runs the
   pin before the tier launch to JSON-escape the command and to run the bridge,

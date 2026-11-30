@@ -25,8 +25,10 @@ def test_payload_interpreter_preflight(tmp_path, pin, covered, expected):
     interpreter.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     interpreter.chmod(0o755)
     source = WRAPPER.read_text(encoding="utf-8")
+    # TJ-DF-080: the head delegates to the shared `_tj_modify_tier_tail`
+    # parse — the block must travel with it or the driver is vacuous.
     helpers = source[
-        source.index("_tj_modify_tier_head() {") : source.index(
+        source.index("_tj_modify_tier_tail() {") : source.index(
             "_tj_launch_composed() {"
         )
     ]
@@ -35,6 +37,12 @@ def test_payload_interpreter_preflight(tmp_path, pin, covered, expected):
         + """
 _tj_modify_tier_head_startable() {
     [ "$1" = /usr/bin/python3 ] || [ "$COVERED" = yes ]
+}
+# TJ-DF-080 adds a second prepare proof (the tier loader's own read); it has
+# its own module (test_tjdf080_loader_readability.py) — stubbed here so this
+# driver isolates the payload-INTERPRETER contract it pins.
+_tj_modify_tier_loader_readable() {
+    return 0
 }
 CMD_STR="unshare --user bash -c 'python3 /opt/landlock-loader.py -- python3 payload.py'"
 MODIFIED_COMMAND=python3
