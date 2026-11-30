@@ -607,10 +607,16 @@ class Decider:
 # provenance id scan from a stat-identity key, so the steady path (unchanged
 # files) costs one stat() per file instead of a read+parse.
 #
-# Key shape: (path, st_dev, st_ino, st_mtime_ns, st_size). mtime_ns+size
-# invalidates any in-place edit; dev+ino additionally invalidate a file
-# REPLACED by rename/copy with a preserved mtime and equal size (cp -p /
+# Key shape: (path, st_dev, st_ino, st_mtime_ns, st_size, st_ctime_ns).
+# mtime_ns+size invalidates any in-place edit; dev+ino additionally invalidate a
+# file REPLACED by rename/copy with a preserved mtime and equal size (cp -p /
 # rsync -t / install -p), which a mtime+size key alone would serve stale.
+# st_ctime_ns (PERF-008) closes the remaining hole: a write + os.utime
+# write-back on the SAME inode that restores the old mtime_ns and byte size
+# (touch -r style) reproduces every other component, but the kernel bumps ctime
+# on any inode metadata/content change and os.utime CANNOT set it back — so the
+# edited file can never present a cached identity. The cost is a spurious cache
+# miss (one re-parse) after chmod/chown, never staleness.
 #
 # Concurrency: safe under concurrent Decider construction WITHOUT a lock.
 # Every dict operation here (get / __setitem__ / clear) is atomic under
@@ -620,7 +626,7 @@ class Decider:
 # content — and the last __setitem__ wins with a value that is correct for
 # that key. The worst case is one duplicate parse (the pre-PERF-007 steady
 # state), never a torn or stale entry: a stale entry would require the same
-# (path, dev, ino, mtime_ns, size) identity to denote two different
+# (path, dev, ino, mtime_ns, size, ctime_ns) identity to denote two different
 # contents. Hits return a fresh list copy so no caller can mutate shared
 # cache state.
 #
@@ -628,7 +634,7 @@ class Decider:
 # rewrites rule files repeatedly: past the cap the cache clears wholesale
 # and later constructions repopulate it (a clear can only cause re-parses,
 # never staleness).
-_RULE_IDS_CACHE: dict[tuple[str, int, int, int, int], list[str]] = {}
+_RULE_IDS_CACHE: dict[tuple[str, int, int, int, int, int], list[str]] = {}
 _RULE_IDS_CACHE_MAX_ENTRIES = 1024
 
 
@@ -654,6 +660,7 @@ def _rule_ids_in_file(file_path: Path) -> list[str]:
         stat.st_ino,
         stat.st_mtime_ns,
         stat.st_size,
+        stat.st_ctime_ns,
     )
     cached = _RULE_IDS_CACHE.get(key)
     if cached is not None:

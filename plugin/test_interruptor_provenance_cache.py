@@ -6,10 +6,11 @@ the SAME rule directories RuleLoader just parsed, calling
 rule file on EVERY Decider construction (py-spy base d08ea088: 116/407
 samples in ``_build_rule_layers``, 97/407 in its ``_rule_ids_in_file``
 caller). The fix memoizes ``_rule_ids_in_file`` under a stat-identity key
-(path, st_dev, st_ino, st_mtime_ns, st_size), so the steady path — second
-and later constructions over unchanged files — performs zero provenance
-parses, while any change to a rule file (mtime, size, or inode
-replacement) invalidates exactly that file's entry.
+(path, st_dev, st_ino, st_mtime_ns, st_size, st_ctime_ns), so the steady
+path — second and later constructions over unchanged files — performs zero
+provenance parses, while any change to a rule file (mtime, size, inode
+replacement, or a same-inode in-place edit with a restored mtime) invalidates
+exactly that file's entry.
 
 Pinned sides:
 
@@ -244,6 +245,73 @@ def test_inode_replacement_with_preserved_mtime_invalidates(
     second = Decider(config)
     assert "user-ino-a" not in second._rule_layers
     assert second._rule_layers["user-ino-b"] == Layer.USER
+
+
+def test_same_inode_inplace_edit_with_restored_mtime_invalidates(
+    tmp_path: Path, clean_cache
+) -> None:
+    """Same-inode in-place edit that restores mtime_ns AND byte size.
+
+    This pins the st_ctime_ns half of the cache key (PERF-008): a write +
+    os.utime write-back on the SAME inode can rebuild the old (path,
+    st_dev, st_ino, st_mtime_ns, st_size) identity exactly — touch -r
+    style — and a key without ctime would serve the OLD ids. st_ctime_ns
+    is bumped by the kernel on any inode metadata/content change and
+    cannot be set back by os.utime, so it is the only component that
+    distinguishes the edited file.
+    """
+    system_dir, user_dir = _make_dirs(tmp_path)
+    rule_file = user_dir / "99-local.yaml"
+    original = _rules_doc(_rule_yaml("user-ct-a", "block", "cta-target"))
+    rule_file.write_text(original)
+    config = _config(system_dir, user_dir)
+
+    first = Decider(config)
+    assert first._rule_layers == {"user-ct-a": Layer.USER}
+
+    # Build an in-place replacement with EXACTLY the original byte size
+    # (pad the description value with spaces — trailing spaces in a YAML
+    # plain scalar are stripped at parse time, so the loaded rule is
+    # unchanged apart from id/pattern) and the original stat times.
+    replacement = _rules_doc(_rule_yaml("user-ct-b", "block", "ctb-target"))
+    if len(replacement) < len(original):
+        head, tail = replacement.split("PERF-007 provenance-cache fixture", 1)
+        replacement = (
+            head
+            + "PERF-007 provenance-cache fixture"
+            + " " * (len(original) - len(replacement))
+            + tail
+        )
+    assert len(replacement) == len(original)
+    assert replacement != original
+
+    old_stat = rule_file.stat()
+    # Truncating write: SAME inode, mtime/ctime move forward.
+    rule_file.write_text(replacement)
+    written = rule_file.stat()
+    assert written.st_ino == old_stat.st_ino  # in place, not a replacement
+    assert written.st_size == old_stat.st_size  # size restored by padding
+    os.utime(rule_file, ns=(written.st_atime_ns, old_stat.st_mtime_ns))
+
+    restored = rule_file.stat()
+    # Every key component the pre-PERF-008 cache used is identical again:
+    assert (
+        restored.st_dev,
+        restored.st_ino,
+        restored.st_mtime_ns,
+        restored.st_size,
+    ) == (
+        old_stat.st_dev,
+        old_stat.st_ino,
+        old_stat.st_mtime_ns,
+        old_stat.st_size,
+    )
+    # ... and the component the fix adds cannot be restored by utime:
+    assert restored.st_ctime_ns != old_stat.st_ctime_ns
+
+    second = Decider(config)
+    assert "user-ct-a" not in second._rule_layers
+    assert second._rule_layers["user-ct-b"] == Layer.USER
 
 
 # ── override semantics and file-name classification stay byte-identical ───
