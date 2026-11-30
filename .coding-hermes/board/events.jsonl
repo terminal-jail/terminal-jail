@@ -1227,3 +1227,5 @@
 {"id": 1231, "timestamp": "2026-11-30 02:36:40+00:00", "event_type": "task_updated", "task_id": "TJ-DF-080", "actor": "foreman", "detail": "{\"status\":\"in_progress\"}", "tick_number": null}
 {"id": 1232, "timestamp": "2026-11-30 03:09:53+00:00", "event_type": "task_completed", "task_id": "TJ-DF-080", "actor": "foreman", "detail": "{\"status\":\"complete\"}", "tick_number": null}
 {"id": 1233, "timestamp": "2026-11-30 03:34:32+00:00", "event_type": "task_created", "task_id": "INT-CI-029", "actor": "foreman", "detail": "{\"id\":\"INT-CI-029\",\"status\":\"pending\"}", "tick_number": null}
+{"id": 1234, "timestamp": "2026-11-30 05:18:07+00:00", "event_type": "task_completed", "task_id": "INT-CI-029", "actor": "foreman", "detail": "{\"status\":\"complete\"}", "tick_number": null}
+{"id": 1235, "timestamp": "2026-11-30 05:44:50+00:00", "event_type": "task_completed", "task_id": "PERF-008", "actor": "foreman", "detail": "{\"status\":\"complete\"}", "tick_number": null}
