@@ -1,0 +1,29 @@
+{
+  "tick_id": "terminal-jail-foreman-2026-11-30-04-28-59",
+  "composed_at": "2026-11-30T04:35:00Z",
+  "mode": "serial-single-worker",
+  "wave_budget": 3,
+  "rows": [
+    {
+      "row_id": "PERF-008",
+      "title": "Provenance cache key misses same-inode edits that restore mtime_ns+size (touch -r write-back)",
+      "worker_model": "glm-5.3-flash",
+      "worker_provider": "opencode-go",
+      "seat_note": "Mandated opencode-go-2 has zero lifetime sessions in state.db (silent-mirror risk); dispatched on proven sibling opencode-go per PERF-007 precedent, seat to be verified from session_model_usage.",
+      "worktree": null,
+      "branch": "main",
+      "depends_on": []
+    }
+  ],
+  "non_worker_rows": [
+    {
+      "row_id": "TJ-DF-079",
+      "action": "off-repo routing: file upstream CHT row in coding-hermes-tools, route-note local row, keep pending"
+    },
+    {
+      "row_id": "INT-CI-029",
+      "action": "deferred verification-only audit; defer premise (post-fix main CI) now satisfied - verify and close"
+    }
+  ],
+  "independence_check": "Only PERF-008 is worker-dispatchable this tick (TJ-DF-079 fix surface is off-repo in coding-hermes/coding-hermes-tools; INT-CI-029 is deferred verification-only), so the 2+ wave mandate does not trigger."
+}
